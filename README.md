@@ -5,11 +5,15 @@
 <img src="assets/demo.gif" alt="hubspot-auditor --demo printing a score of 30 on the fictional portal" width="720"/>
 
 [![npm version](https://img.shields.io/npm/v/hubspot-auditor.svg)](https://www.npmjs.com/package/hubspot-auditor)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![npm downloads](https://img.shields.io/npm/dt/hubspot-auditor)](https://www.npmjs.com/package/hubspot-auditor)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-listed-blue)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.M-Pineapple%2Fhubspot-auditor/versions/latest)
+[![M-Pineapple/hubspot-auditor MCP server](https://glama.ai/mcp/servers/M-Pineapple/hubspot-auditor/badges/score.svg)](https://glama.ai/mcp/servers/M-Pineapple/hubspot-auditor)
 [![CI](https://github.com/M-Pineapple/hubspot-auditor/actions/workflows/ci.yml/badge.svg)](https://github.com/M-Pineapple/hubspot-auditor/actions/workflows/ci.yml)
 [![Node.js 22+](https://img.shields.io/badge/node-22%2B-brightgreen.svg)](https://nodejs.org)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/M-Pineapple/hubspot-auditor)](https://github.com/M-Pineapple/hubspot-auditor/stargazers)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/M-Pineapple/hubspot-auditor)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/m-pineapple/hubspot-auditor)
-[![M-Pineapple/hubspot-auditor MCP server](https://glama.ai/mcp/servers/M-Pineapple/hubspot-auditor/badges/score.svg)](https://glama.ai/mcp/servers/M-Pineapple/hubspot-auditor)
 
 Read-only audit of a HubSpot portal. You get a scored report of what works, what is broken, what is missing, and what still needs a person to confirm, plus a 30/60/90-day fix plan.
 
