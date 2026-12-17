@@ -1,32 +1,29 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseCliArgs } from "./cli-args.ts";
 import { loadDemoPortal } from "./demo.ts";
+import { diffReports, evaluateQualityGate, loadBaselineFile, parseSeverityThreshold } from "./diff.ts";
 import { usage } from "./help.ts";
 import { loadPortal } from "./hubspot/load.ts";
 import { reportToPdf } from "./pdf.ts";
 import { audit, reportToJson, reportToMarkdown } from "./report.ts";
 import { version } from "./version.ts";
 
-function arg(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  return index === -1 ? undefined : process.argv[index + 1];
-}
-
 async function main(): Promise<void> {
-  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  const parsed = parseCliArgs(process.argv.slice(2));
+  if (parsed.help) {
     process.stdout.write(usage);
     return;
   }
-  if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  if (parsed.version) {
     process.stdout.write(`${version}\n`);
     return;
   }
-  const demo = process.argv.includes("--demo");
-  const summary = process.argv.includes("--summary");
-  const out = arg("--out");
-  const site = arg("--site");
-  const at = arg("--at");
+  const { demo, summary, out, site, at } = parsed;
+  const failOn = parsed.failOn !== undefined ? parseSeverityThreshold(parsed.failOn) : undefined;
+  const baseline = parsed.baseline !== undefined ? loadBaselineFile(parsed.baseline) : undefined;
+
   if (!demo && !process.env.HUBSPOT_ACCESS_TOKEN) {
     throw new Error("Set HUBSPOT_ACCESS_TOKEN or pass --demo.");
   }
@@ -35,6 +32,10 @@ async function main(): Promise<void> {
     throw new Error("Refusing to write a live report into examples/.");
   }
   const report = audit(snapshot, at);
+  if (baseline) {
+    report.diff = diffReports(baseline, report);
+  }
+  const gate = failOn ? evaluateQualityGate(report, failOn) : undefined;
   const markdown = reportToMarkdown(report);
   const json = reportToJson(report);
   if (out) {
@@ -45,15 +46,47 @@ async function main(): Promise<void> {
     writeFileSync(join(out, `${stem}.pdf`), await reportToPdf(report));
   }
   if (summary) {
-    process.stdout.write(`${JSON.stringify({
+    const payload: Record<string, unknown> = {
       fictional: report.fictional,
       score: report.score,
       counts: report.counts,
       checks: report.findings.map((item) => ({ id: item.id, status: item.status, severity: item.severity, process: item.process })),
-    }, null, 2)}\n`);
-    return;
+    };
+    if (report.diff) {
+      payload.diff = {
+        baselineGeneratedAt: report.diff.baselineGeneratedAt,
+        baselineScore: report.diff.baselineScore,
+        scoreDelta: report.diff.scoreDelta,
+        counts: report.diff.counts,
+        newIssues: report.diff.newIssues.map((item) => item.id),
+        worsened: report.diff.worsened.map((item) => item.id),
+        resolved: report.diff.resolved.map((item) => item.id),
+        improved: report.diff.improved.map((item) => item.id),
+        removedChecks: report.diff.removedChecks,
+      };
+    }
+    if (gate) {
+      payload.gate = {
+        threshold: gate.threshold,
+        scope: gate.scope,
+        passed: gate.passed,
+        matchedIds: gate.matched.map((item) => item.id),
+      };
+    }
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+  } else {
+    process.stdout.write(markdown);
   }
-  process.stdout.write(markdown);
+
+  if (gate && !gate.passed) {
+    const ids = gate.matched.map((item) => item.id).join(", ");
+    const noun = gate.scope === "regressions" ? "regression" : "finding";
+    const plural = gate.matched.length === 1 ? noun : `${noun}s`;
+    process.stderr.write(
+      `Quality gate failed (--fail-on ${gate.threshold}, scope: ${gate.scope}): ${gate.matched.length} ${plural} at or above ${gate.threshold} (${ids}).\n`,
+    );
+    process.exitCode = 2;
+  }
 }
 
 main().catch((error: Error) => {
