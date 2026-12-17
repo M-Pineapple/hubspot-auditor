@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+### Added
+
+- Baseline snapshot diffing via `--baseline <file>` on the CLI and optional `baselinePath` (confined to bare `.json` filenames under `reports/`) on the MCP `run_audit` tool, highlighting new issues, worsened findings, resolved findings, improved findings, and removed checks ([#57](https://github.com/M-Pineapple/hubspot-auditor/issues/57), [#59](https://github.com/M-Pineapple/hubspot-auditor/pull/59)).
+- CI quality-gate exit codes via `--fail-on <critical|high|medium|low>`, exiting with code `2` when active findings (or regressions when combined with `--baseline`) meet or exceed the threshold, while still writing reports and stdout before exit.
+- Strict CLI flag validation rejecting unknown or typoed flags, duplicate value flags, unexpected positionals, and invalid `--flag=value` forms with exit code `1`.
+- Subtle repository link footer (`https://github.com/M-Pineapple/hubspot-auditor`) in generated Markdown and PDF reports.
+
 ## [1.5.3] - 2026-11-10
 
 ### Security
