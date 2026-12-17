@@ -69,8 +69,15 @@ function draw(doc: PDFKit.PDFDocument, report: AuditReport): void {
   doc.moveDown(1.2);
   if (report.diff) {
     const diff = report.diff;
-    sectionTitle(doc, "baseline", diff.counts.newIssues + diff.counts.worsened + diff.counts.resolved + diff.counts.improved, left, width);
+    sectionTitle(
+      doc,
+      "baseline",
+      diff.counts.newIssues + diff.counts.worsened + diff.counts.resolved + diff.counts.improved + diff.counts.removed,
+      left,
+      width,
+    );
     const when = diff.baselineGeneratedAt ? ` (${diff.baselineGeneratedAt})` : "";
+    const removedPart = diff.counts.removed > 0 ? ` Removed: ${diff.counts.removed}.` : "";
     doc
       .font("Helvetica")
       .fontSize(10)
@@ -78,7 +85,7 @@ function draw(doc: PDFKit.PDFDocument, report: AuditReport): void {
       .text(
         `Baseline score${when}: ${diff.baselineScore} (delta ${formatScoreDelta(diff.scoreDelta)}). ` +
           `New issues: ${diff.counts.newIssues}. Worsened: ${diff.counts.worsened}. ` +
-          `Resolved: ${diff.counts.resolved}. Improved: ${diff.counts.improved}. Unchanged: ${diff.counts.unchanged}.`,
+          `Resolved: ${diff.counts.resolved}. Improved: ${diff.counts.improved}. Unchanged: ${diff.counts.unchanged}.${removedPart}`,
         left,
         doc.y,
         { width },
@@ -96,11 +103,23 @@ function draw(doc: PDFKit.PDFDocument, report: AuditReport): void {
       for (const item of entries) {
         ensure(doc, 22);
         const prev = item.previousStatus ? statusLabel[item.previousStatus] : "Not in baseline";
+        const sev = item.previousSeverity && item.previousSeverity !== item.severity
+          ? `${item.previousSeverity} -> ${item.severity}`
+          : item.severity;
         doc
           .font("Helvetica")
           .fontSize(9)
           .fillColor(muted)
-          .text(`- ${item.severity} · ${item.title} (${item.id}): ${prev} -> ${statusLabel[item.currentStatus]}`, left, doc.y, { width });
+          .text(`- ${sev} · ${item.title} (${item.id}): ${prev} -> ${statusLabel[item.currentStatus]}`, left, doc.y, { width });
+      }
+      doc.moveDown(0.35);
+    }
+    if (diff.removedChecks.length > 0) {
+      ensure(doc, 32);
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(ink).text("Removed checks", left, doc.y, { width });
+      for (const id of diff.removedChecks) {
+        ensure(doc, 18);
+        doc.font("Helvetica").fontSize(9).fillColor(muted).text(`- ${id}`, left, doc.y, { width });
       }
       doc.moveDown(0.35);
     }

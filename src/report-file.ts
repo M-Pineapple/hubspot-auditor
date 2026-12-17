@@ -1,6 +1,7 @@
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -186,7 +187,12 @@ export function readReportJsonFile(name: string): string {
     throw new Error("baselinePath must be a file name ending in .json, not a path.");
   }
   const key = configuredDirectory();
-  if (!pinnedChains.has(key)) reportDirectory();
+  if (!pinnedChains.has(key)) {
+    if (!existsSync(key)) {
+      throw new Error(`Baseline report "${name}" was not found in the report folder.`);
+    }
+    reportDirectory();
+  }
   const chain = pinnedChains.get(key)!;
   const dir = chain[chain.length - 1];
   const target = join(dir.path, name);
@@ -205,7 +211,7 @@ export function readReportJsonFile(name: string): string {
   verifyChain(chain);
   let fd: number;
   try {
-    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EMLINK") throw new Error("baselinePath must not be a symlink.");

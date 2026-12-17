@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseCliArgs } from "./cli-args.ts";
 import { loadDemoPortal } from "./demo.ts";
 import { diffReports, evaluateQualityGate, loadBaselineFile, parseSeverityThreshold } from "./diff.ts";
 import { usage } from "./help.ts";
@@ -9,58 +10,19 @@ import { reportToPdf } from "./pdf.ts";
 import { audit, reportToJson, reportToMarkdown } from "./report.ts";
 import { version } from "./version.ts";
 
-const KNOWN_FLAGS = new Set([
-  "--demo",
-  "--summary",
-  "--out",
-  "--site",
-  "--at",
-  "--baseline",
-  "--fail-on",
-  "--help",
-  "-h",
-  "--version",
-  "-v",
-]);
-
-function arg(name: string): string | undefined {
-  const args = process.argv.slice(2);
-  for (let i = 0; i < args.length; i += 1) {
-    const token = args[i];
-    if (token === name) {
-      const next = args[i + 1];
-      if (!next || KNOWN_FLAGS.has(next.split("=")[0] ?? next)) {
-        throw new Error(`Missing value for ${name}.`);
-      }
-      return next;
-    }
-    if (token.startsWith(`${name}=`)) {
-      const value = token.slice(name.length + 1);
-      if (!value) throw new Error(`Missing value for ${name}.`);
-      return value;
-    }
-  }
-  return undefined;
-}
-
 async function main(): Promise<void> {
-  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  const parsed = parseCliArgs(process.argv.slice(2));
+  if (parsed.help) {
     process.stdout.write(usage);
     return;
   }
-  if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  if (parsed.version) {
     process.stdout.write(`${version}\n`);
     return;
   }
-  const demo = process.argv.includes("--demo");
-  const summary = process.argv.includes("--summary");
-  const out = arg("--out");
-  const site = arg("--site");
-  const at = arg("--at");
-  const baselinePath = arg("--baseline");
-  const failOnRaw = arg("--fail-on");
-  const failOn = failOnRaw !== undefined ? parseSeverityThreshold(failOnRaw) : undefined;
-  const baseline = baselinePath !== undefined ? loadBaselineFile(baselinePath) : undefined;
+  const { demo, summary, out, site, at } = parsed;
+  const failOn = parsed.failOn !== undefined ? parseSeverityThreshold(parsed.failOn) : undefined;
+  const baseline = parsed.baseline !== undefined ? loadBaselineFile(parsed.baseline) : undefined;
 
   if (!demo && !process.env.HUBSPOT_ACCESS_TOKEN) {
     throw new Error("Set HUBSPOT_ACCESS_TOKEN or pass --demo.");
@@ -100,6 +62,7 @@ async function main(): Promise<void> {
         worsened: report.diff.worsened.map((item) => item.id),
         resolved: report.diff.resolved.map((item) => item.id),
         improved: report.diff.improved.map((item) => item.id),
+        removedChecks: report.diff.removedChecks,
       };
     }
     if (gate) {

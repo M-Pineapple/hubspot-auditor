@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parseCliArgs } from "../src/cli-args.ts";
 import { loadDemoPortal } from "../src/demo.ts";
 import {
   diffReports,
   evaluateQualityGate,
+  loadBaselineFile,
   parseBaselineJson,
   parseSeverityThreshold,
 } from "../src/diff.ts";
@@ -234,4 +236,110 @@ test("CLI --baseline and --fail-on return exit 0 on no regressions, exit 2 on ga
   const missingBaseline = runCli(["--demo", "--baseline", join(dir, "nope.json")]);
   assert.equal(missingBaseline.status, 1);
   assert.match(missingBaseline.stderr, /Unable to read baseline file/);
+
+  // Typoed / unknown / malformed CLI flags must fail with exit 1 instead of silently passing CI
+  for (const badArgs of [
+    ["--demo", "--failon", "critical"],
+    ["--demo", "--basline", baselineFile],
+    ["--demo=true"],
+    ["--summary=true", "--demo"],
+    ["--help=1"],
+    ["--demo", "--fail-on", "critical", "--fail-on", "low"],
+    ["--demo", "unexpected-positional"],
+  ]) {
+    const res = runCli(badArgs);
+    assert.equal(res.status, 1, `Expected exit 1 for ${badArgs.join(" ")}, got ${res.status}`);
+  }
+});
+
+test("parseCliArgs rejects unknown flags, duplicates, and values on boolean flags", () => {
+  assert.throws(() => parseCliArgs(["--failon", "high"]), /Unknown option/);
+  assert.throws(() => parseCliArgs(["--demo=true"]), /does not accept a value/);
+  assert.throws(() => parseCliArgs(["--fail-on", "high", "--fail-on", "low"]), /Duplicate flag/);
+  assert.throws(() => parseCliArgs(["--baseline", "--demo"]), /Missing value/);
+  assert.throws(() => parseCliArgs(["extra"]), /Unexpected argument/);
+  assert.deepEqual(parseCliArgs(["--demo", "--baseline=prior.json", "--fail-on", "high"]), {
+    help: false,
+    version: false,
+    demo: true,
+    summary: false,
+    baseline: "prior.json",
+    failOn: "high",
+  });
+});
+
+test("severity escalation across a lower status rank is classified as worsened, never improved", () => {
+  const current = audit(loadDemoPortal(), "2026-12-17T00:00:00.000Z");
+  const missingCrit = current.findings.find(
+    (item) => item.status === "missing" && item.severity === "critical",
+  );
+  assert.ok(missingCrit);
+
+  const baselineFindings = current.findings.map((item) => ({ ...item }));
+  const prev = baselineFindings.find((item) => item.id === missingCrit.id);
+  assert.ok(prev);
+  // Was broken/low in baseline, now missing/critical -> severity escalated to critical!
+  prev.status = "broken";
+  prev.severity = "low";
+
+  const diff = diffReports({ score: current.score, findings: baselineFindings }, current);
+  assert.equal(diff.worsened.some((item) => item.id === missingCrit.id), true);
+  assert.equal(diff.improved.some((item) => item.id === missingCrit.id), false);
+
+  const gate = evaluateQualityGate({ ...current, diff }, "critical");
+  assert.equal(gate.passed, false);
+  assert.equal(gate.matched.some((item) => item.id === missingCrit.id), true);
+});
+
+test("PDF diff renders severity transitions and removed checks", async () => {
+  const current = audit(loadDemoPortal(), "2026-12-17T00:00:00.000Z");
+  const baseline = parseBaselineJson(reportToJson(current));
+  const critBroken = baseline.findings.find(
+    (item) => item.status === "broken" && item.severity === "critical",
+  );
+  assert.ok(critBroken);
+  critBroken.severity = "medium";
+  baseline.findings.push({
+    id: "legacy.removed-pdf-check",
+    status: "working",
+    severity: "low",
+  });
+  current.diff = diffReports(baseline, current);
+
+  const pdf = await reportToPdf(current);
+  const raw = pdf.toString("latin1");
+  const decoded = [...raw.matchAll(/<([0-9A-Fa-f]+)>/g)]
+    .map((match) => Buffer.from(match[1], "hex").toString("latin1"))
+    .join("");
+  assert.match(decoded, /medium -> critical/);
+  assert.match(decoded, /Removed checks/);
+  assert.match(decoded, /legacy\.removed-pdf-check/);
+});
+
+test("loadBaselineFile rejects directories and readReportJsonFile rejects hard links and avoids creating missing dirs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hsa-hard-"));
+  assert.throws(() => loadBaselineFile(dir), /not a regular file/);
+
+  const missingDir = join(dir, "never-created-reports");
+  const prev = process.env.HUBSPOT_AUDITOR_REPORT_DIR;
+  process.env.HUBSPOT_AUDITOR_REPORT_DIR = missingDir;
+  try {
+    assert.throws(() => readReportJsonFile("prior.json"), /not found/);
+    assert.equal(existsSync(missingDir), false);
+  } finally {
+    if (prev === undefined) delete process.env.HUBSPOT_AUDITOR_REPORT_DIR;
+    else process.env.HUBSPOT_AUDITOR_REPORT_DIR = prev;
+  }
+
+  const reportDir = mkdtempSync(join(tmpdir(), "hsa-hlink-"));
+  const outside = join(dir, "hard-target.json");
+  writeFileSync(outside, '{"score": 50, "findings": []}');
+  linkSync(outside, join(reportDir, "linked.json"));
+  process.env.HUBSPOT_AUDITOR_REPORT_DIR = reportDir;
+  try {
+    assert.throws(() => readReportJsonFile("linked.json"), /hard link/);
+  } finally {
+    if (prev === undefined) delete process.env.HUBSPOT_AUDITOR_REPORT_DIR;
+    else process.env.HUBSPOT_AUDITOR_REPORT_DIR = prev;
+  }
 });

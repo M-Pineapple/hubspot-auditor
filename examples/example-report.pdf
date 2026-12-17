@@ -3581,6 +3581,22 @@ Q
 
 endstream
 endobj
+31 0 obj
+<<
+/S /URI
+/URI (https://github.com/M-Pineapple/hubspot-auditor)
+>>
+endobj
+32 0 obj
+<<
+/Subtype /Link
+/A 31 0 R
+/Type /Annot
+/Rect [48 672.993 366.761987 681.318]
+/Border [0 0 0]
+/F 4
+>>
+endobj
 30 0 obj
 <<
 /Type /Page
@@ -3589,6 +3605,7 @@ endobj
 /Contents 28 0 R
 /Resources 29 0 R
 /UserUnit 1
+/Annots [32 0 R]
 >>
 endobj
 29 0 obj
@@ -3603,7 +3620,7 @@ endobj
 endobj
 28 0 obj
 <<
-/Length 2710
+/Length 3142
 >>
 stream
 1 0 0 -1 0 841.89 cm
@@ -3675,31 +3692,46 @@ BT
 [<6973206e6f206c6f6e676572207a> 15 <65726f> 40 <2e> 0] TJ
 ET
 Q
+48 152.572 m
+547.28 152.572 l
+/DeviceRGB CS
+0.8862745098039215 0.9098039215686274 0.9411764705882353 SCN
+S
+/DeviceRGB cs
+0.2784313725490196 0.3333333333333333 0.4117647058823529 scn
+q
+1 0 0 -1 0 841.89 cm
+BT
+1 0 0 1 48 674.856 Tm
+/F1 9 Tf
+[<47656e6572> 10 <617465642062> 20 <792048756253706f742041> 30 <756469746f7220b72068747470733a2f2f676974687562> 40 <2e636f6d2f4d2d50696e656170706c652f68756273706f742d61756469746f72> 0] TJ
+ET
+Q
 
 endstream
 endobj
-32 0 obj
+34 0 obj
 (PDFKit)
 endobj
-33 0 obj
-(HubSpot Auditor)
-endobj
-34 0 obj
-(D:20261023154941Z)
-endobj
 35 0 obj
-(HubSpot audit: Harbour Glass Co)
+(HubSpot Auditor)
 endobj
 36 0 obj
+(D:20261217092938Z)
+endobj
+37 0 obj
+(HubSpot audit: Harbour Glass Co)
+endobj
+38 0 obj
 (HubSpot Auditor)
 endobj
-31 0 obj
+33 0 obj
 <<
-/Producer 32 0 R
-/Creator 33 0 R
-/CreationDate 34 0 R
-/Title 35 0 R
-/Author 36 0 R
+/Producer 34 0 R
+/Creator 35 0 R
+/CreationDate 36 0 R
+/Title 37 0 R
+/Author 38 0 R
 >>
 endobj
 9 0 obj
@@ -3745,17 +3777,17 @@ endobj
 >>
 endobj
 xref
-0 37
+0 39
 0000000000 65535 f 
-0000102912 00000 n 
-0000103018 00000 n 
-0000102850 00000 n 
-0000102829 00000 n 
+0000103564 00000 n 
+0000103670 00000 n 
+0000103502 00000 n 
+0000103481 00000 n 
 0000000254 00000 n 
 0000000137 00000 n 
 0000000015 00000 n 
-0000102727 00000 n 
-0000102630 00000 n 
+0000103379 00000 n 
+0000103282 00000 n 
 0000013003 00000 n 
 0000012885 00000 n 
 0000012760 00000 n 
@@ -3774,22 +3806,24 @@ xref
 0000081403 00000 n 
 0000081285 00000 n 
 0000081160 00000 n 
-0000099583 00000 n 
-0000099475 00000 n 
+0000099803 00000 n 
+0000099695 00000 n 
+0000099553 00000 n 
 0000099350 00000 n 
-0000102525 00000 n 
-0000102346 00000 n 
-0000102371 00000 n 
-0000102405 00000 n 
-0000102441 00000 n 
-0000102491 00000 n 
+0000099434 00000 n 
+0000103177 00000 n 
+0000102998 00000 n 
+0000103023 00000 n 
+0000103057 00000 n 
+0000103093 00000 n 
+0000103143 00000 n 
 trailer
 <<
-/Size 37
+/Size 39
 /Root 3 0 R
-/Info 31 0 R
-/ID [<209bde14b49d0dba907570d95d3b149f> <209bde14b49d0dba907570d95d3b149f>]
+/Info 33 0 R
+/ID [<fc934778d38af4b115a1c3fcb5e59e46> <fc934778d38af4b115a1c3fcb5e59e46>]
 >>
 startxref
-103065
+103717
 %%EOF

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { processRank, severityRank } from "./impact.ts";
 import type { AuditReport } from "./report.ts";
 import type { BusinessProcess, Finding, Severity, Status } from "./types.ts";
@@ -147,19 +147,42 @@ export function parseBaselineJson(raw: string, label = "baseline"): BaselineSnap
 }
 
 export function loadBaselineFile(filePath: string): BaselineSnapshot {
-  let stats;
+  let fd: number;
   try {
-    stats = statSync(filePath);
+    fd = openSync(filePath, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     throw new Error(`Unable to read baseline file "${filePath}": ${(error as Error).message}`);
   }
-  if (!stats.isFile()) {
-    throw new Error(`Baseline path "${filePath}" is not a regular file.`);
+  let raw: string;
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile()) {
+      throw new Error(`Baseline path "${filePath}" is not a regular file.`);
+    }
+    if (stats.size > MAX_BASELINE_BYTES) {
+      throw new Error(`Baseline file "${filePath}" exceeds the ${MAX_BASELINE_BYTES} byte safety limit.`);
+    }
+    const chunks: Buffer[] = [];
+    const buf = Buffer.allocUnsafe(65536);
+    let total = 0;
+    while (true) {
+      let n: number;
+      try {
+        n = readSync(fd, buf, 0, buf.length, null);
+      } catch (error) {
+        throw new Error(`Unable to read baseline file "${filePath}": ${(error as Error).message}`);
+      }
+      if (n === 0) break;
+      total += n;
+      if (total > MAX_BASELINE_BYTES) {
+        throw new Error(`Baseline file "${filePath}" exceeds the ${MAX_BASELINE_BYTES} byte safety limit.`);
+      }
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
+    raw = Buffer.concat(chunks, total).toString("utf8");
+  } finally {
+    closeSync(fd);
   }
-  if (stats.size > MAX_BASELINE_BYTES) {
-    throw new Error(`Baseline file "${filePath}" exceeds the ${MAX_BASELINE_BYTES} byte safety limit.`);
-  }
-  const raw = readFileSync(filePath, "utf8");
   return parseBaselineJson(raw, `baseline file "${filePath}"`);
 }
 
@@ -214,22 +237,17 @@ export function diffReports(baseline: BaselineSnapshot, current: AuditReport): B
     }
 
     // Both baseline and current are non-working.
+    // Never mask a severity escalation (e.g. broken/low -> missing/critical) as improved.
     const prevRank = statusHealthRank[previous.status];
     const currRank = statusHealthRank[finding.status];
-    if (currRank > prevRank) {
+    const prevSev = severityRank[previous.severity];
+    const currSev = severityRank[finding.severity];
+    if (currRank > prevRank || currSev < prevSev) {
       worsened.push(toDiffEntry(finding, previous));
-    } else if (currRank < prevRank) {
+    } else if (currRank < prevRank || currSev > prevSev) {
       improved.push(toDiffEntry(finding, previous));
     } else {
-      const prevSev = severityRank[previous.severity];
-      const currSev = severityRank[finding.severity];
-      if (currSev < prevSev) {
-        worsened.push(toDiffEntry(finding, previous));
-      } else if (currSev > prevSev) {
-        improved.push(toDiffEntry(finding, previous));
-      } else {
-        unchanged += 1;
-      }
+      unchanged += 1;
     }
   }
 

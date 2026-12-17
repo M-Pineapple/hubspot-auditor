@@ -44,7 +44,7 @@ server.registerTool(
       };
     }
     let baseline;
-    if (baselinePath) {
+    if (baselinePath !== undefined) {
       try {
         baseline = parseBaselineJson(readReportJsonFile(baselinePath), `baseline "${baselinePath}"`);
       } catch (error) {
