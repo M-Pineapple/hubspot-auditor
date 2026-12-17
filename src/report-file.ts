@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readSync,
   realpathSync,
   unlinkSync,
   writeSync,
@@ -174,6 +175,70 @@ export function openReportFileForWrite(target: string): number {
     }
     const message = (error as Error).message;
     throw new Error(removed ? message : `${message} The partially created file was left in place at ${target}; check it.`);
+  }
+}
+
+const MAX_REPORT_READ_BYTES = 10 * 1024 * 1024;
+
+/** Safely read a JSON report file by bare filename inside the pinned report directory. */
+export function readReportJsonFile(name: string): string {
+  if (name !== basename(name) || !/^[\w.-]+\.json$/.test(name)) {
+    throw new Error("baselinePath must be a file name ending in .json, not a path.");
+  }
+  const key = configuredDirectory();
+  if (!pinnedChains.has(key)) reportDirectory();
+  const chain = pinnedChains.get(key)!;
+  const dir = chain[chain.length - 1];
+  const target = join(dir.path, name);
+  verifyChain(chain);
+
+  let entry: ReturnType<typeof lstatSync>;
+  try {
+    entry = lstatSync(target);
+  } catch {
+    throw new Error(`Baseline report "${name}" was not found in the report folder.`);
+  }
+  if (entry.isSymbolicLink()) throw new Error("baselinePath must not be a symlink.");
+  if (!entry.isFile()) throw new Error("baselinePath must be a regular file.");
+  if (entry.nlink > 1) throw new Error("baselinePath must not be a hard link.");
+
+  verifyChain(chain);
+  let fd: number;
+  try {
+    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ELOOP" || code === "EMLINK") throw new Error("baselinePath must not be a symlink.");
+    throw error;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error("baselinePath must be a regular file.");
+    if (st.nlink > 1) throw new Error("baselinePath must not be a hard link.");
+    verifyChain(chain);
+    if (st.dev !== dir.dev) throw new Error("baselinePath is not inside the report folder.");
+    const named = lstatSync(join(dir.path, name));
+    if (named.isSymbolicLink() || named.ino !== st.ino || named.dev !== st.dev) {
+      throw new Error("baselinePath changed while it was being opened.");
+    }
+    if (st.size > MAX_REPORT_READ_BYTES) {
+      throw new Error(`baselinePath exceeds the ${MAX_REPORT_READ_BYTES} byte limit.`);
+    }
+    const chunks: Buffer[] = [];
+    const buf = Buffer.allocUnsafe(65536);
+    let total = 0;
+    while (true) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      total += n;
+      if (total > MAX_REPORT_READ_BYTES) {
+        throw new Error(`baselinePath exceeds the ${MAX_REPORT_READ_BYTES} byte limit.`);
+      }
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
+    return Buffer.concat(chunks, total).toString("utf8");
+  } finally {
+    closeSync(fd);
   }
 }
 

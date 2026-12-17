@@ -2,7 +2,19 @@
 import { usage } from "./help.ts";
 import { version } from "./version.ts";
 
-const cliFlags = ["--demo", "--summary", "--out", "--site", "--at", "--help", "-h", "--version", "-v"];
+const cliFlags = [
+  "--demo",
+  "--summary",
+  "--out",
+  "--site",
+  "--at",
+  "--baseline",
+  "--fail-on",
+  "--help",
+  "-h",
+  "--version",
+  "-v",
+];
 
 function flagName(arg: string): string {
   return arg.split("=")[0] ?? arg;

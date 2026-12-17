@@ -3,10 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadDemoPortal } from "./demo.ts";
+import { diffReports, parseBaselineJson } from "./diff.ts";
 import { loadPortal } from "./hubspot/load.ts";
 import { reportToPdf } from "./pdf.ts";
 import { audit, reportToJson, reportToMarkdown } from "./report.ts";
-import { writeReportFile } from "./report-file.ts";
+import { readReportJsonFile, writeReportFile } from "./report-file.ts";
 import { loadRules } from "./rules.ts";
 import { version } from "./version.ts";
 
@@ -32,17 +33,29 @@ server.registerTool(
       demo: z.boolean().optional().describe("Use the fictional sample portal."),
       publicSiteUrl: z.string().optional().describe("Public https URL to fetch for the tracking checks."),
       pdfPath: z.string().optional().describe("File name only, such as audit.pdf. The file is written under reports/."),
+      baselinePath: z.string().optional().describe("File name only, such as baseline.json, read from reports/ to diff against a prior audit."),
     },
   },
-  async ({ demo, publicSiteUrl, pdfPath }) => {
+  async ({ demo, publicSiteUrl, pdfPath, baselinePath }) => {
     if (!demo && !process.env.HUBSPOT_ACCESS_TOKEN) {
       return {
         content: [{ type: "text", text: "Set HUBSPOT_ACCESS_TOKEN or run with demo true." }],
         isError: true,
       };
     }
+    let baseline;
+    if (baselinePath) {
+      try {
+        baseline = parseBaselineJson(readReportJsonFile(baselinePath), `baseline "${baselinePath}"`);
+      } catch (error) {
+        return { content: [{ type: "text", text: (error as Error).message }], isError: true };
+      }
+    }
     const snapshot = demo ? loadDemoPortal() : await loadPortal(process.env.HUBSPOT_ACCESS_TOKEN ?? "", publicSiteUrl);
     const report = audit(snapshot);
+    if (baseline) {
+      report.diff = diffReports(baseline, report);
+    }
     const content: { type: "text"; text: string }[] = [
       { type: "text", text: reportToMarkdown(report) },
       { type: "text", text: reportToJson(report) },
