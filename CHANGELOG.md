@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-26
+
+### Fixed
+
+- `crm.unused-custom-properties` now names contacts, companies and deals in its missing-evidence message and fix guidance, matching its multi-object sampling across all three object types ([#66](https://github.com/M-Pineapple/hubspot-auditor/issues/66), [#70](https://github.com/M-Pineapple/hubspot-auditor/pull/70)).
+- `email.stale-workflows` now prints full workflow names with their IDs instead of truncating names at 40 characters, so every listed workflow is uniquely identifiable ([#67](https://github.com/M-Pineapple/hubspot-auditor/issues/67), [#70](https://github.com/M-Pineapple/hubspot-auditor/pull/70)).
+- `resolveWithDoh` now requires DNS `Status` 0 and validates that returned `Answer` records parse as valid IPv4 (`A`) or IPv6 (`AAAA`) addresses before connecting ([#69](https://github.com/M-Pineapple/hubspot-auditor/issues/69), [#70](https://github.com/M-Pineapple/hubspot-auditor/pull/70)).
+
+### Security
+
+- The CLI `examples/` write guard now resolves real paths on `--out` and each output file before writing, including dangling symlinks, blocking live report writes that resolve inside `examples/` ([#68](https://github.com/M-Pineapple/hubspot-auditor/issues/68), [#70](https://github.com/M-Pineapple/hubspot-auditor/pull/70)).
+
 ## [1.7.0] - 2026-12-26
 
 ### Added
