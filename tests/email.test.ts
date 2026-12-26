@@ -134,3 +134,52 @@ test("loadPortal paginates workflows, maps updatedAt staleness, and gracefully m
   assert.match(skipped.evidence, /HTTP 403/);
   assert.match(skipped.recommendedFix, /automation read scope/i);
 });
+
+test("email.stale-workflows shows full workflow names with IDs instead of truncating at 40 characters", () => {
+  const portal = snapshot({
+    workflows: [
+      {
+        id: "101",
+        name: "Send a follow-up email after form submission - Newsletter signup",
+        enabled: true,
+        errored: null,
+        enrolmentCount: null,
+        daysSinceUpdate: 220,
+        kind: "workflow",
+      },
+      {
+        id: "102",
+        name: "Send a follow-up email after form submission - Demo request",
+        enabled: true,
+        errored: null,
+        enrolmentCount: null,
+        daysSinceUpdate: 240,
+        kind: "workflow",
+      },
+      {
+        id: "201",
+        name: "Send a follow-up email after form submission",
+        enabled: false,
+        errored: null,
+        enrolmentCount: null,
+        daysSinceUpdate: 300,
+        kind: "workflow",
+      },
+      {
+        id: "202",
+        name: "Send a follow-up email after form submission",
+        enabled: false,
+        errored: null,
+        enrolmentCount: null,
+        daysSinceUpdate: 310,
+        kind: "workflow",
+      },
+    ],
+  });
+  const finding = runCheck(rule("email.stale-workflows", "email", { staleDays: 180 }), portal);
+  assert.equal(finding.status, "broken");
+  assert.match(finding.evidence, /Send a follow-up email after form submission - Newsletter signup \(ID 101\)/);
+  assert.match(finding.evidence, /Send a follow-up email after form submission - Demo request \(ID 102\)/);
+  assert.match(finding.evidence, /Send a follow-up email after form submission \(ID 201\)/);
+  assert.match(finding.evidence, /Send a follow-up email after form submission \(ID 202\)/);
+});

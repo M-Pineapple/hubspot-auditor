@@ -228,7 +228,7 @@ Score: **33** (share of checks that are working). A check that needs operator co
 - Severity: medium
 - Process: data hygiene
 - Check: `email.stale-workflows`
-- Evidence: 1 workflow(s) are turned off: Old seasonal promo. 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome.
+- Evidence: 1 workflow(s) are turned off: Old seasonal promo (ID w3). 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome (ID w2).
 - Fix: Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.
 - Owner: RevOps
 - Retest: Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit.

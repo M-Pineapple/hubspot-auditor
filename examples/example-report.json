@@ -569,7 +569,7 @@
       "severity": "medium",
       "process": "data hygiene",
       "title": "Inactive or stale workflows",
-      "evidence": "1 workflow(s) are turned off: Old seasonal promo. 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome.",
+      "evidence": "1 workflow(s) are turned off: Old seasonal promo (ID w3). 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome (ID w2).",
       "recommendedFix": "Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.",
       "ownerRole": "RevOps",
       "retest": "Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit."
