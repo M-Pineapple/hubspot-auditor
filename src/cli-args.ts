@@ -1,3 +1,6 @@
+import { lstatSync, mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+
 export interface ParsedCliArgs {
   help: boolean;
   version: boolean;
@@ -78,6 +81,101 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   return result;
 }
 
+const LIVE_REPORT_FILES = ["report.md", "report.json", "report.pdf"] as const;
+const MAX_SYMLINK_DEPTH = 40;
+
 export function isExamplesOutputPath(outPath: string): boolean {
   return outPath.split(/[\\/]/).some((segment) => segment.toLowerCase() === "examples");
+}
+
+/**
+ * Resolve the real filesystem path for an output directory or file that may not
+ * exist yet or may traverse a symlink, including a dangling symlink.
+ */
+export function resolveOutputRealPath(targetPath: string, depth = 0): string {
+  if (depth > MAX_SYMLINK_DEPTH) {
+    throw new Error(`Refusing output path with too many symlinks: ${targetPath}`);
+  }
+  const absolute = resolve(targetPath);
+  const tail: string[] = [];
+  let current = absolute;
+
+  while (true) {
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+      stat = lstatSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        const parent = dirname(current);
+        if (parent === current) {
+          return join(current, ...tail.reverse());
+        }
+        tail.push(basename(current));
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+
+    if (stat.isSymbolicLink()) {
+      try {
+        const real = realpathSync(current);
+        return tail.length > 0 ? join(real, ...tail.reverse()) : real;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          const linkTarget = readlinkSync(current);
+          const nextTarget = resolve(dirname(current), linkTarget);
+          const resolvedLink = resolveOutputRealPath(nextTarget, depth + 1);
+          return tail.length > 0 ? join(resolvedLink, ...tail.reverse()) : resolvedLink;
+        }
+        throw error;
+      }
+    }
+
+    const real = realpathSync(current);
+    return tail.length > 0 ? join(real, ...tail.reverse()) : real;
+  }
+}
+
+export function isExamplesResolvedPath(targetPath: string): boolean {
+  if (isExamplesOutputPath(targetPath)) return true;
+  return isExamplesOutputPath(resolveOutputRealPath(targetPath));
+}
+
+export function assertSafeLiveOutputPath(targetPath: string): void {
+  if (isExamplesResolvedPath(targetPath)) {
+    throw new Error("Refusing to write a live report into examples/.");
+  }
+}
+
+export function assertSafeLiveOutputDir(outDir: string): void {
+  assertSafeLiveOutputPath(outDir);
+  for (const name of LIVE_REPORT_FILES) {
+    assertSafeLiveOutputPath(join(outDir, name));
+  }
+}
+
+export function writeCliOutputs(
+  outDir: string,
+  fictional: boolean,
+  files: { name: string; content: string | Buffer }[],
+): void {
+  if (!fictional) {
+    assertSafeLiveOutputPath(outDir);
+    for (const file of files) {
+      assertSafeLiveOutputPath(join(outDir, file.name));
+    }
+  }
+  mkdirSync(outDir, { recursive: true });
+  const realOutDir = realpathSync(outDir);
+  if (!fictional) {
+    assertSafeLiveOutputPath(realOutDir);
+  }
+  for (const file of files) {
+    const target = join(realOutDir, file.name);
+    if (!fictional) {
+      assertSafeLiveOutputPath(target);
+    }
+    writeFileSync(target, file.content);
+  }
 }
