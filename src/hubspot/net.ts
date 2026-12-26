@@ -127,7 +127,6 @@ export function requestHttps(
       };
       req.setTimeout(options.timeoutMs, failTimeout);
       timer = setTimeout(failTimeout, options.timeoutMs);
-      timer.unref?.();
     }
     req.on("error", (error: Error) => done(() => reject(error)));
     req.end();
