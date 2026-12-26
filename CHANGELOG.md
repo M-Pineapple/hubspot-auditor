@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
+### Added
+
+- Multi-object custom property sampling across contacts, companies, and deals (`GET /crm/v3/properties/companies` and `GET /crm/v3/properties/deals` allowlisted), with bounded per-object sampling, non-blocking optional company and deal schema scopes, and partial-sample protection ([#58](https://github.com/M-Pineapple/hubspot-auditor/issues/58), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+- Inactive and stale workflow check (`email.stale-workflows`) powered by paginated reads of `GET /automation/v4/flows` and `updatedAt` timestamps, with graceful scope-skip handling when `automation` is unavailable ([#58](https://github.com/M-Pineapple/hubspot-auditor/issues/58), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+
+### Fixed
+
+- Preserved the first campaign when `/assets/AD_CAMPAIGN` fails instead of silently dropping it from the snapshot ([#61](https://github.com/M-Pineapple/hubspot-auditor/issues/61), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+- Handled null-body HTTP statuses (`204`, `205`, `304`) and invalid status codes in `requestHttps`, and added timeouts and `response.ok` guards to the DNS-over-HTTPS helpers ([#62](https://github.com/M-Pineapple/hubspot-auditor/issues/62), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+- Scoped `crm.missing-required-properties` and `program.lead-score` to contact properties so company or deal property names cannot collide ([#58](https://github.com/M-Pineapple/hubspot-auditor/issues/58), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+
+### Security
+
+- `isNonPublicAddress` now validates IPv6 hex groups and fails closed on unparseable addresses, and the CLI `examples/` write guard matches both `/` and `\` separators case-insensitively before live API reads ([#63](https://github.com/M-Pineapple/hubspot-auditor/issues/63), [#64](https://github.com/M-Pineapple/hubspot-auditor/pull/64)).
+- Updated transitive dependencies in `package-lock.json` (`cross-spawn` 7.1.2, `hono` 4.13.28, `@hono/node-server` 2.2.0). `npm audit` reports 0 vulnerabilities.
+
 ## [1.6.0] - 2026-12-17
 
 ### Added
