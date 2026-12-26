@@ -121,6 +121,8 @@ export interface Workflow {
   enabled: boolean;
   errored: boolean | null;
   enrolmentCount: number | null;
+  /** Days since the workflow was last updated. Null when timestamps were not returned. */
+  daysSinceUpdate?: number | null;
   kind: "workflow" | "nurture" | "unengaged";
 }
 

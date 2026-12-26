@@ -3,13 +3,15 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isExamplesOutputPath } from "../src/cli-args.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-function run(args: string[]) {
+function run(args: string[], env: NodeJS.ProcessEnv = process.env) {
   return spawnSync(process.execPath, ["dist/main.js", ...args], {
     cwd: root,
     encoding: "utf8",
+    env,
   });
 }
 
@@ -32,4 +34,25 @@ test("the compiled command prints help and version", () => {
 test("compiled output does not use --experimental-strip-types", () => {
   const main = readFileSync(new URL("../dist/main.js", import.meta.url), "utf8");
   assert.equal(main.includes("--experimental-strip-types"), false);
+});
+
+test("CLI examples guard matches cross-platform separators and mixed case", () => {
+  for (const blocked of [
+    "examples",
+    "./examples",
+    "Examples/out",
+    "foo/EXAMPLES/bar",
+    "examples\\out",
+    "C:\\repo\\Examples\\sub",
+  ]) {
+    assert.equal(isExamplesOutputPath(blocked), true, blocked);
+  }
+  for (const allowed of ["reports", "my-examples", "reports/example-data", "C:\\repo\\reports"]) {
+    assert.equal(isExamplesOutputPath(allowed), false, allowed);
+  }
+  for (const outPath of ["Examples/live", "foo\\Examples\\out"]) {
+    const result = run(["--out", outPath], { ...process.env, HUBSPOT_ACCESS_TOKEN: "pat-fixture-token" });
+    assert.equal(result.status, 1, outPath);
+    assert.match(result.stderr, /Refusing to write a live report into examples\//, outPath);
+  }
 });

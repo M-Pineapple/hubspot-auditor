@@ -3,6 +3,10 @@ import { lookup, resolveTxt } from "node:dns/promises";
 import type { IncomingHttpHeaders } from "node:http";
 
 const cache = new Map<string, { address: string; until: number }>();
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const DOH_TIMEOUT_MS = 5_000;
+const DOH_MAX_BYTES = 256_000;
+const FALLBACK_TIMEOUT_MS = 30_000;
 
 export function isResolutionError(error: unknown): boolean {
   const pending = [error];
@@ -30,15 +34,54 @@ function headerList(headers: IncomingHttpHeaders): [string, string][] {
   return pairs;
 }
 
-function requestHttps(
+export interface HttpsRequestOptions {
+  timeoutMs?: number;
+  maxBytes?: number;
+  timeoutMessage?: string;
+  maxBytesMessage?: string;
+  httpsRequest?: typeof https.request;
+}
+
+export type HttpsRequester = (
   ip: string,
   hostname: string,
   path: string,
   headers: Record<string, string>,
-  options?: { timeoutMs?: number; maxBytes?: number },
+  options?: HttpsRequestOptions,
+) => Promise<Response>;
+
+export function buildHttpsResponse(
+  statusCode: number | undefined,
+  headers: IncomingHttpHeaders,
+  chunks: Buffer[],
+): Response {
+  if (typeof statusCode !== "number" || !Number.isInteger(statusCode) || statusCode < 200 || statusCode > 599) {
+    throw new Error(`Invalid HTTP status code: ${statusCode ?? "none"}.`);
+  }
+  const body = NULL_BODY_STATUSES.has(statusCode) ? null : Buffer.concat(chunks);
+  return new Response(body, { status: statusCode, headers: headerList(headers) });
+}
+
+export function requestHttps(
+  ip: string,
+  hostname: string,
+  path: string,
+  headers: Record<string, string>,
+  options?: HttpsRequestOptions,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
-    const req = https.request(
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      fn();
+    };
+    const timeoutMessage = options?.timeoutMessage ?? "The site fetch timed out.";
+    const maxBytesMessage = options?.maxBytesMessage ?? "Page is larger than 2 MB.";
+    const requestImpl = options?.httpsRequest ?? https.request;
+    const req = requestImpl(
       {
         host: ip,
         servername: hostname,
@@ -52,23 +95,45 @@ function requestHttps(
         res.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (options?.maxBytes && size > options.maxBytes) {
-            req.destroy(new Error("Page is larger than 2 MB."));
+            const error = new Error(maxBytesMessage);
+            req.destroy(error);
+            done(() => reject(error));
             return;
           }
           chunks.push(chunk);
         });
+        res.on("error", (error: Error) => done(() => reject(error)));
         res.on("end", () => {
-          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0, headers: headerList(res.headers) }));
+          done(() => {
+            try {
+              resolve(buildHttpsResponse(res.statusCode, res.headers, chunks));
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+        res.on("close", () => {
+          if (res.complete === false) {
+            done(() => reject(new Error("The HTTPS response ended prematurely.")));
+          }
         });
       },
     );
-    if (options?.timeoutMs) req.setTimeout(options.timeoutMs, () => req.destroy(new Error("The site fetch timed out.")));
-    req.on("error", reject);
+    if (options?.timeoutMs) {
+      const failTimeout = () => {
+        const error = new Error(timeoutMessage);
+        req.destroy(error);
+        done(() => reject(error));
+      };
+      req.setTimeout(options.timeoutMs, failTimeout);
+      timer = setTimeout(failTimeout, options.timeoutMs);
+    }
+    req.on("error", (error: Error) => done(() => reject(error)));
     req.end();
   });
 }
 
-export function httpsGet(target: URL, address: string, options?: { timeoutMs?: number; maxBytes?: number }): Promise<Response> {
+export function httpsGet(target: URL, address: string, options?: HttpsRequestOptions): Promise<Response> {
   return requestHttps(address, target.hostname, `${target.pathname}${target.search}`, {}, options);
 }
 
@@ -76,13 +141,26 @@ export function dohEnabled(): boolean {
   return process.env.HUBSPOT_AUDITOR_DOH !== "0";
 }
 
-async function resolveWithDoh(hostname: string): Promise<string> {
-  const response = await requestHttps(
+export async function resolveWithDoh(
+  hostname: string,
+  requester: HttpsRequester = requestHttps,
+  timeoutMs = DOH_TIMEOUT_MS,
+): Promise<string> {
+  const response = await requester(
     "1.1.1.1",
     "cloudflare-dns.com",
     `/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
     { accept: "application/dns-json" },
+    {
+      timeoutMs,
+      maxBytes: DOH_MAX_BYTES,
+      timeoutMessage: "DNS-over-HTTPS lookup timed out.",
+      maxBytesMessage: "DNS-over-HTTPS response exceeded size limit.",
+    },
   );
+  if (!response.ok) {
+    throw new Error(`DNS-over-HTTPS lookup for ${hostname} failed with HTTP ${response.status}.`);
+  }
   const body = (await response.json()) as { Answer?: { type?: number; data?: string }[] };
   const address = body.Answer?.find((item) => item.type === 1 && item.data)?.data;
   if (!address) throw new Error(`No address for ${hostname}`);
@@ -135,13 +213,26 @@ export function classifyMailAuth(records: { name: string; value: string }[], dom
   };
 }
 
-async function lookupTxtWithDoh(hostname: string): Promise<string[]> {
-  const response = await requestHttps(
+export async function lookupTxtWithDoh(
+  hostname: string,
+  requester: HttpsRequester = requestHttps,
+  timeoutMs = DOH_TIMEOUT_MS,
+): Promise<string[]> {
+  const response = await requester(
     "1.1.1.1",
     "cloudflare-dns.com",
     `/dns-query?name=${encodeURIComponent(hostname)}&type=TXT`,
     { accept: "application/dns-json" },
+    {
+      timeoutMs,
+      maxBytes: DOH_MAX_BYTES,
+      timeoutMessage: "DNS-over-HTTPS lookup timed out.",
+      maxBytesMessage: "DNS-over-HTTPS response exceeded size limit.",
+    },
   );
+  if (!response.ok) {
+    throw new Error(`DNS-over-HTTPS TXT lookup for ${hostname} failed with HTTP ${response.status}.`);
+  }
   const body = (await response.json()) as { Answer?: { type?: number; data?: string }[] };
   return (body.Answer ?? [])
     .filter((item) => item.type === 16 && item.data)
@@ -169,6 +260,9 @@ export async function resilientFetch(input: RequestInfo | URL, init?: RequestIni
     if (method !== "GET") throw error;
     const target = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const address = await resolveHost(target.hostname);
-    return requestHttps(address, target.hostname, `${target.pathname}${target.search}`, headerRecord(init?.headers));
+    return requestHttps(address, target.hostname, `${target.pathname}${target.search}`, headerRecord(init?.headers), {
+      timeoutMs: FALLBACK_TIMEOUT_MS,
+      timeoutMessage: "The HubSpot request timed out.",
+    });
   }
 }

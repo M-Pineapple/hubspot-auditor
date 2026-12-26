@@ -291,7 +291,7 @@ test("loadPortal maps attribution fields, caps campaign asset reads at 20, and r
     }
     return Response.json({ results: [] });
   });
-  assert.equal(seen.some((item) => item.includes("/crm/v3/properties/deals")), false);
+  assert.equal(seen.some((item) => item.includes("/crm/v3/properties/deals")), true);
   const dealRead = seen.find((item) => item.includes("/crm/v3/objects/deals?"));
   assert.ok(dealRead);
   assertDealRead(dealRead);
@@ -365,5 +365,20 @@ test("loadPortal maps attribution fields, caps campaign asset reads at 20, and r
     return Response.json({ results: [] });
   });
   assert.equal(partial.fetchGaps.filter((gap) => gap.area === "campaign-assets" && gap.status === 403).length, 1);
-  assert.equal(assetCalls >= 1, true);
+  assert.equal(assetCalls, 1);
+  assert.deepEqual(partial.campaigns, [
+    { id: spring, name: "Spring studio", adAssetCount: 0 },
+    { id: autumn, name: "Autumn kiln", adAssetCount: 0 },
+  ]);
+
+  const singleBlocked = await loadPortal("pat-na1-fixture", undefined, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/oauth/v2/private-apps/get/access-token-info") return Response.json({ scopes: [] });
+    if (url.pathname === "/marketing/v3/campaigns") {
+      return Response.json({ results: [{ id: spring, properties: { hs_name: "Only campaign" } }] });
+    }
+    if (url.pathname.endsWith("/assets/AD_CAMPAIGN")) return new Response("{}", { status: 403 });
+    return Response.json({ results: [] });
+  });
+  assert.deepEqual(singleBlocked.campaigns, [{ id: spring, name: "Only campaign", adAssetCount: 0 }]);
 });

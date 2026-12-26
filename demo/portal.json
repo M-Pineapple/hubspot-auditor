@@ -16,7 +16,9 @@
   "properties": [
     {"objectType": "contacts", "name": "email", "label": "Email", "custom": false, "required": true, "filledCount": 4, "totalCount": 5},
     {"objectType": "contacts", "name": "firstname", "label": "First name", "custom": false, "required": true, "filledCount": 5, "totalCount": 5},
-    {"objectType": "contacts", "name": "favourite_glass", "label": "Favourite glass", "custom": true, "required": false, "filledCount": 0, "totalCount": 5}
+    {"objectType": "contacts", "name": "favourite_glass", "label": "Favourite glass", "custom": true, "required": false, "filledCount": 0, "totalCount": 5},
+    {"objectType": "companies", "name": "studio_tier", "label": "Studio tier", "custom": true, "required": false, "filledCount": 0, "totalCount": 3},
+    {"objectType": "deals", "name": "kiln_batch", "label": "Kiln batch", "custom": true, "required": false, "filledCount": 2, "totalCount": 7}
   ],
   "pipelines": [
     {
@@ -71,8 +73,9 @@
     "contactCount": 5
   },
   "workflows": [
-    {"id": "w1", "name": "Notify owner", "enabled": true, "errored": true, "enrolmentCount": 4, "kind": "workflow"},
-    {"id": "w2", "name": "Quiet welcome", "enabled": true, "errored": false, "enrolmentCount": 0, "kind": "workflow"}
+    {"id": "w1", "name": "Notify owner", "enabled": true, "errored": true, "enrolmentCount": 4, "daysSinceUpdate": 14, "kind": "workflow"},
+    {"id": "w2", "name": "Quiet welcome", "enabled": true, "errored": false, "enrolmentCount": 0, "daysSinceUpdate": 240, "kind": "workflow"},
+    {"id": "w3", "name": "Old seasonal promo", "enabled": false, "errored": false, "enrolmentCount": 0, "daysSinceUpdate": 310, "kind": "workflow"}
   ],
   "senderDomains": [
     {"domain": "harbourglass.example", "spf": "pass", "dkim": "fail", "dmarc": "missing"}
@@ -110,7 +113,9 @@
       "crm.objects.contacts.read",
       "crm.schemas.contacts.read",
       "crm.objects.companies.read",
+      "crm.schemas.companies.read",
       "crm.objects.deals.read",
+      "crm.schemas.deals.read",
       "crm.objects.owners.read",
       "crm.lists.read"
     ],

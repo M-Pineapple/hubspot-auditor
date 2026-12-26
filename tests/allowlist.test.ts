@@ -16,6 +16,8 @@ const REQUIRED_PATHS = [
   "/crm/v3/objects/contacts",
   "/crm/v3/objects/companies",
   "/crm/v3/properties/contacts",
+  "/crm/v3/properties/companies",
+  "/crm/v3/properties/deals",
   "/crm/v3/pipelines/deals",
   "/crm/v3/pipelines/tickets",
   "/crm/v3/objects/deals",
@@ -99,6 +101,18 @@ test("campaign list and ad-campaign assets are allowlisted", async () => {
   assert.equal(calls, 2);
 });
 
+test("CRM contact, company, and deal property schemas are allowlisted", async () => {
+  let calls = 0;
+  const client = new HubSpotReadClient(NA_TOKEN, async () => {
+    calls += 1;
+    return Response.json({ results: [] });
+  });
+  await client.get("/crm/v3/properties/contacts");
+  await client.get("/crm/v3/properties/companies");
+  await client.get("/crm/v3/properties/deals");
+  assert.equal(calls, 3);
+});
+
 test("campaign detail, other asset types, and dot-dot paths stay refused", async () => {
   let calls = 0;
   const client = new HubSpotReadClient(NA_TOKEN, async () => {
@@ -110,7 +124,8 @@ test("campaign detail, other asset types, and dot-dot paths stay refused", async
     `/marketing/v3/campaigns/${CAMPAIGN_GUID}`,
     "/marketing/v3/campaigns/../campaigns",
     `/marketing/v3/campaigns/${CAMPAIGN_GUID}/assets/../AD_CAMPAIGN`,
-    "/crm/v3/properties/deals",
+    "/crm/v3/properties/tickets",
+    "/crm/v3/properties/deals/custom_field",
   ]) {
     await assert.rejects(client.get(path), ReadOnlyError, path);
   }

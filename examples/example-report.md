@@ -7,7 +7,7 @@ Score: **33** (share of checks that are working). A check that needs operator co
 | Status | Count |
 | --- | ---: |
 | Working | 16 |
-| Broken | 21 |
+| Broken | 22 |
 | Missing | 11 |
 | Needs operator confirmation | 0 |
 
@@ -223,6 +223,16 @@ Score: **33** (share of checks that are working). A check that needs operator co
 - Owner: RevOps
 - Retest: Import ten rows that repeat one email and confirm HubSpot does not create a second contact.
 
+### Inactive or stale workflows
+
+- Severity: medium
+- Process: data hygiene
+- Check: `email.stale-workflows`
+- Evidence: 1 workflow(s) are turned off: Old seasonal promo. 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome.
+- Fix: Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.
+- Owner: RevOps
+- Retest: Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit.
+
 ## Missing
 
 ### Required fields per stage
@@ -330,7 +340,7 @@ Score: **33** (share of checks that are working). A check that needs operator co
 - Severity: low
 - Process: data hygiene
 - Check: `crm.unused-custom-properties`
-- Evidence: 1 custom property name(s) have no values: favourite_glass.
+- Evidence: 2 custom property name(s) have no values: contacts:favourite_glass, companies:studio_tier.
 - Fix: Archive unused properties or start collecting them on a form.
 - Owner: RevOps
 - Retest: Archive each named property or place it on a form, then rerun and confirm the fill count is no longer zero.
@@ -542,6 +552,9 @@ None.
 - medium · reporting · Campaign links on live assets (`program.campaigns`). Attach each live asset to a campaign.
   - Owner: Marketing ops.
   - Retest: Open each live asset and confirm it is attached to the campaign for that offer.
+- medium · data hygiene · Inactive or stale workflows (`email.stale-workflows`). Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.
+  - Owner: RevOps.
+  - Retest: Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit.
 
 ### 90 days
 

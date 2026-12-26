@@ -205,6 +205,11 @@ export const checkMeta: Record<string, CheckMeta> = {
     ownerRole: "RevOps",
     retest: "Open each errored workflow, fix the failing action, and confirm a new test contact enrols.",
   },
+  "email.stale-workflows": {
+    process: "data hygiene",
+    ownerRole: "RevOps",
+    retest: "Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit.",
+  },
   "email.nurture-sequence": {
     process: "lead routing",
     ownerRole: "Marketing ops",
