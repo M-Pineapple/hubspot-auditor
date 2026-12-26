@@ -1,5 +1,6 @@
 import https from "node:https";
 import { lookup, resolveTxt } from "node:dns/promises";
+import { isIP } from "node:net";
 import type { IncomingHttpHeaders } from "node:http";
 
 const cache = new Map<string, { address: string; until: number }>();
@@ -161,8 +162,22 @@ export async function resolveWithDoh(
   if (!response.ok) {
     throw new Error(`DNS-over-HTTPS lookup for ${hostname} failed with HTTP ${response.status}.`);
   }
-  const body = (await response.json()) as { Answer?: { type?: number; data?: string }[] };
-  const address = body.Answer?.find((item) => item.type === 1 && item.data)?.data;
+  const body = (await response.json()) as {
+    Status?: unknown;
+    Answer?: { type?: unknown; data?: unknown }[];
+  } | null;
+  if (!body || typeof body !== "object" || body.Status !== 0) {
+    const status = body && typeof body === "object" ? String(body.Status ?? "missing") : "missing";
+    throw new Error(`DNS-over-HTTPS lookup for ${hostname} failed with DNS status ${status}.`);
+  }
+  const addresses = (Array.isArray(body.Answer) ? body.Answer : [])
+    .filter((item): item is { type: number; data: string } => {
+      if (!item || typeof item !== "object" || typeof item.data !== "string") return false;
+      const version = isIP(item.data);
+      return (item.type === 1 && version === 4) || (item.type === 28 && version === 6);
+    })
+    .map((item) => item.data);
+  const address = addresses[0];
   if (!address) throw new Error(`No address for ${hostname}`);
   return address;
 }
