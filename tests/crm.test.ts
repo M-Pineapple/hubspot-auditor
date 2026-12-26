@@ -90,10 +90,44 @@ test("crm does not pass unused custom properties without sampled values", () => 
     });
     const finding = runCheck(rule("crm.unused-custom-properties", "crm"), portal);
     assert.equal(finding.status, "missing");
-    assert.match(finding.evidence, /No custom properties had sampled contact values/);
-    assert.match(finding.recommendedFix, /Request custom properties/);
+    assert.match(finding.evidence, /No custom properties had sampled values across contacts, companies, or deals/);
+    assert.match(finding.recommendedFix, /Request custom properties on the contacts, companies, and deals reads/);
     assert.doesNotMatch(finding.recommendedFix, /archive/i);
   }
+});
+
+test("crm evaluates unused custom properties across contacts, companies, and deals and only reports missing when none has sampled values", () => {
+  const companyOnlySampled = snapshot({
+    properties: [
+      { objectType: "contacts", name: "contact_custom", label: "Contact custom", custom: true, required: false, filledCount: null, totalCount: 0 },
+      { objectType: "companies", name: "company_tier", label: "Company tier", custom: true, required: false, filledCount: 3, totalCount: 5 },
+      { objectType: "deals", name: "deal_tag", label: "Deal tag", custom: true, required: false, filledCount: 0, totalCount: 0 },
+    ],
+  });
+  const companyFinding = runCheck(rule("crm.unused-custom-properties", "crm"), companyOnlySampled);
+  assert.equal(companyFinding.status, "working");
+
+  const dealOnlySampled = snapshot({
+    properties: [
+      { objectType: "contacts", name: "contact_custom", label: "Contact custom", custom: true, required: false, filledCount: 0, totalCount: 0 },
+      { objectType: "companies", name: "company_tier", label: "Company tier", custom: true, required: false, filledCount: null, totalCount: 5 },
+      { objectType: "deals", name: "deal_tag", label: "Deal tag", custom: true, required: false, filledCount: 2, totalCount: 4 },
+    ],
+  });
+  const dealFinding = runCheck(rule("crm.unused-custom-properties", "crm"), dealOnlySampled);
+  assert.equal(dealFinding.status, "working");
+
+  const noneSampled = snapshot({
+    properties: [
+      { objectType: "contacts", name: "contact_custom", label: "Contact custom", custom: true, required: false, filledCount: null, totalCount: 0 },
+      { objectType: "companies", name: "company_tier", label: "Company tier", custom: true, required: false, filledCount: null, totalCount: 5 },
+      { objectType: "deals", name: "deal_tag", label: "Deal tag", custom: true, required: false, filledCount: 0, totalCount: 0 },
+    ],
+  });
+  const noneFinding = runCheck(rule("crm.unused-custom-properties", "crm"), noneSampled);
+  assert.equal(noneFinding.status, "missing");
+  assert.match(noneFinding.evidence, /contacts, companies, or deals/);
+  assert.match(noneFinding.recommendedFix, /contacts, companies, and deals/);
 });
 
 test("crm judges unused custom properties only from sampled contacts", () => {

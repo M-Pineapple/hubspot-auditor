@@ -1,6 +1,6 @@
 import { applyPropertyImpact, checkMeta, CONFIRM_NOTE, namesByImpact, processRank, propertyImpact } from "./impact.ts";
 import { severityForSpamRank, spamExposureRank } from "./hubspot/form-protection.ts";
-import type { CheckRule, Deal, Finding, FormDef, PortalSnapshot, PropertyDef, Severity, Status } from "./types.ts";
+import type { CheckRule, Deal, Finding, FormDef, PortalSnapshot, PropertyDef, Severity, Status, Workflow } from "./types.ts";
 
 export interface CheckContext {
   snapshot: PortalSnapshot;
@@ -87,6 +87,21 @@ export function sanitizePortalName(value: string): string {
 
 export function portalNameList(names: string[], limit = 5): string {
   const clean = names.map(sanitizePortalName).filter((name) => name.length > 0);
+  const shown = clean.slice(0, limit);
+  const extra = clean.length - shown.length;
+  return extra > 0 ? `${shown.join(", ")} and ${extra} more` : shown.join(", ");
+}
+
+function sanitizeWorkflowLabel(workflow: Pick<Workflow, "id" | "name">): string {
+  const cleanName = workflow.name.replace(/[\u0000-\u001f\u007f<>`]/g, "").trim();
+  const cleanId = workflow.id.replace(/[\u0000-\u001f\u007f<>`]/g, "").trim();
+  if (!cleanName) return cleanId ? `ID ${cleanId}` : "";
+  if (!cleanId || cleanName === cleanId) return cleanName;
+  return `${cleanName} (ID ${cleanId})`;
+}
+
+export function workflowNameList(workflows: Pick<Workflow, "id" | "name">[], limit = 5): string {
+  const clean = workflows.map(sanitizeWorkflowLabel).filter((label) => label.length > 0);
   const shown = clean.slice(0, limit);
   const extra = clean.length - shown.length;
   return extra > 0 ? `${shown.join(", ")} and ${extra} more` : shown.join(", ");
@@ -334,13 +349,11 @@ export const checks: Record<string, CheckFn> = {
     const extraFix = scopeFixes.length > 0 ? ` ${[...new Set(scopeFixes)].join(" ")}` : "";
 
     if (sampled.length === 0) {
-      const hasNonContact = customProperties.some((property) => property.objectType !== "contacts");
-      const noun = hasNonContact ? "record" : "contact";
       return finding(
         rule,
         "missing",
-        `No custom properties had sampled ${noun} values, so usage could not be assessed.${extraNote}`,
-        `Request custom properties on the ${noun} read and sample records before judging usage.${extraFix}`,
+        `No custom properties had sampled values across contacts, companies, or deals, so usage could not be assessed.${extraNote}`,
+        `Request custom properties on the contacts, companies, and deals reads and sample records before judging usage.${extraFix}`,
       );
     }
 
@@ -767,11 +780,11 @@ export const checks: Record<string, CheckFn> = {
     if (inactive.length > 0 || stale.length > 0) {
       const parts: string[] = [];
       if (inactive.length > 0) {
-        parts.push(`${inactive.length} workflow(s) are turned off: ${portalNameList(inactive.map((workflow) => workflow.name))}.`);
+        parts.push(`${inactive.length} workflow(s) are turned off: ${workflowNameList(inactive)}.`);
       }
       if (stale.length > 0) {
         parts.push(
-          `${stale.length} active workflow(s) have not been updated for ${staleDays} days or more: ${portalNameList(stale.map((workflow) => workflow.name))}.`,
+          `${stale.length} active workflow(s) have not been updated for ${staleDays} days or more: ${workflowNameList(stale)}.`,
         );
       }
       if (unknownAge.length > 0) {

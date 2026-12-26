@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { isExamplesOutputPath, parseCliArgs } from "./cli-args.ts";
+import { assertSafeLiveOutputDir, parseCliArgs, writeCliOutputs } from "./cli-args.ts";
 import { loadDemoPortal } from "./demo.ts";
 import { diffReports, evaluateQualityGate, loadBaselineFile, parseSeverityThreshold } from "./diff.ts";
 import { usage } from "./help.ts";
@@ -27,12 +25,12 @@ async function main(): Promise<void> {
   if (!demo && !process.env.HUBSPOT_ACCESS_TOKEN) {
     throw new Error("Set HUBSPOT_ACCESS_TOKEN or pass --demo.");
   }
-  if (out && !demo && isExamplesOutputPath(out)) {
-    throw new Error("Refusing to write a live report into examples/.");
+  if (out && !demo) {
+    assertSafeLiveOutputDir(out);
   }
   const snapshot = demo ? loadDemoPortal() : await loadPortal(process.env.HUBSPOT_ACCESS_TOKEN ?? "", site);
-  if (out && !snapshot.fictional && isExamplesOutputPath(out)) {
-    throw new Error("Refusing to write a live report into examples/.");
+  if (out && !snapshot.fictional) {
+    assertSafeLiveOutputDir(out);
   }
   const report = audit(snapshot, at);
   if (baseline) {
@@ -42,11 +40,12 @@ async function main(): Promise<void> {
   const markdown = reportToMarkdown(report);
   const json = reportToJson(report);
   if (out) {
-    mkdirSync(out, { recursive: true });
     const stem = snapshot.fictional ? "example-report" : "report";
-    writeFileSync(join(out, `${stem}.md`), markdown);
-    writeFileSync(join(out, `${stem}.json`), json);
-    writeFileSync(join(out, `${stem}.pdf`), await reportToPdf(report));
+    writeCliOutputs(out, snapshot.fictional, [
+      { name: `${stem}.md`, content: markdown },
+      { name: `${stem}.json`, content: json },
+      { name: `${stem}.pdf`, content: await reportToPdf(report) },
+    ]);
   }
   if (summary) {
     const payload: Record<string, unknown> = {

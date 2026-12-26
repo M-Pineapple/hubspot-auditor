@@ -164,7 +164,7 @@ test("DoH helpers pass timeouts, reject non-2xx responses before JSON parsing, a
   assert.ok((seenOptions[1]?.maxBytes ?? 0) > 0);
 
   const address = await resolveWithDoh("api.hubapi.com", async () =>
-    Response.json({ Answer: [{ type: 1, data: "104.18.1.2" }] }),
+    Response.json({ Status: 0, Answer: [{ type: 1, data: "104.18.1.2" }] }),
   );
   assert.equal(address, "104.18.1.2");
 
@@ -179,4 +179,56 @@ test("DoH helpers pass timeouts, reject non-2xx responses before JSON parsing, a
     25),
     /DNS-over-HTTPS lookup timed out/,
   );
+});
+
+test("resolveWithDoh requires DNS Status 0 and valid IPv4 or IPv6 Answer entries", async () => {
+  await assert.rejects(
+    resolveWithDoh("api.hubapi.com", async () =>
+      Response.json({ Status: 3, Answer: [{ type: 1, data: "104.18.1.2" }] }),
+    ),
+    /DNS status 3/,
+  );
+
+  await assert.rejects(
+    resolveWithDoh("api.hubapi.com", async () =>
+      Response.json({ Status: 2, Answer: [{ type: 1, data: "104.18.1.2" }] }),
+    ),
+    /DNS status 2/,
+  );
+
+  await assert.rejects(
+    resolveWithDoh("api.hubapi.com", async () =>
+      Response.json({ Answer: [{ type: 1, data: "104.18.1.2" }] }),
+    ),
+    /DNS status/,
+  );
+
+  for (const badData of ["not-an-ip", "evil.example.", "127.0.0.1.5", "0177.0.0.1", " 104.18.1.2"]) {
+    await assert.rejects(
+      resolveWithDoh("api.hubapi.com", async () =>
+        Response.json({ Status: 0, Answer: [{ type: 1, data: badData }] }),
+      ),
+      /No address for api\.hubapi\.com/,
+    );
+  }
+
+  const ipv4 = await resolveWithDoh("api.hubapi.com", async () =>
+    Response.json({
+      Status: 0,
+      Answer: [
+        { type: 5, data: "alias.hubapi.com." },
+        { type: 1, data: "not-an-ip" },
+        { type: 1, data: "104.18.1.2" },
+      ],
+    }),
+  );
+  assert.equal(ipv4, "104.18.1.2");
+
+  const ipv6 = await resolveWithDoh("api.hubapi.com", async () =>
+    Response.json({
+      Status: 0,
+      Answer: [{ type: 28, data: "2606:4700:4700::1111" }],
+    }),
+  );
+  assert.equal(ipv6, "2606:4700:4700::1111");
 });
