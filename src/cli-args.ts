@@ -77,3 +77,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 
   return result;
 }
+
+export function isExamplesOutputPath(outPath: string): boolean {
+  return outPath.split(/[\\/]/).some((segment) => segment.toLowerCase() === "examples");
+}

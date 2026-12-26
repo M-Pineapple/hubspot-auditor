@@ -33,10 +33,14 @@ function ipv4NonPublic(value: string): boolean {
   return a >= 224;
 }
 
+const IPV6_GROUP = /^[0-9a-f]{1,4}$/;
+
 function expandIpv6(address: string): string[] | null {
   let value = bareAddress(address);
+  if (!value) return null;
   if (value.includes(".")) {
     const splitAt = value.lastIndexOf(":");
+    if (splitAt === -1) return null;
     const tail = value.slice(splitAt + 1);
     if (!isIpv4(tail)) return null;
     const [a, b, c, d] = tail.split(".").map(Number);
@@ -46,10 +50,16 @@ function expandIpv6(address: string): string[] | null {
   if (halves.length > 2) return null;
   const left = halves[0] ? halves[0].split(":") : [];
   const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
-  if (halves.length === 1) return left.length === 8 ? left : null;
-  const missing = 8 - left.length - right.length;
-  if (missing < 1) return null;
-  return [...left, ...Array(missing).fill("0"), ...right];
+  let groups: string[];
+  if (halves.length === 1) {
+    if (left.length !== 8) return null;
+    groups = left;
+  } else {
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return null;
+    groups = [...left, ...Array(missing).fill("0"), ...right];
+  }
+  return groups.every((group) => IPV6_GROUP.test(group)) ? groups : null;
 }
 
 function ipv4FromWords(hi: number, lo: number): string {
@@ -76,7 +86,7 @@ export function isNonPublicAddress(address: string): boolean {
   const embedded = embeddedIpv4(value);
   if (embedded) return ipv4NonPublic(embedded);
   const groups = expandIpv6(value);
-  if (!groups) return false;
+  if (!groups) return true;
   const words = groups.map((group) => parseInt(group || "0", 16));
   if (words.every((word) => word === 0)) return true;
   if (words.slice(0, 7).every((word) => word === 0) && words[7] === 1) return true;

@@ -4,6 +4,11 @@ checks:
   - id: email.workflows-health
     title: Workflow health
     severity: high
+  - id: email.stale-workflows
+    title: Inactive or stale workflows
+    severity: medium
+    params:
+      staleDays: 180
   - id: email.nurture-sequence
     title: Nurture sequence
     severity: medium

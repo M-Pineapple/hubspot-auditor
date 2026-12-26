@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseCliArgs } from "./cli-args.ts";
+import { isExamplesOutputPath, parseCliArgs } from "./cli-args.ts";
 import { loadDemoPortal } from "./demo.ts";
 import { diffReports, evaluateQualityGate, loadBaselineFile, parseSeverityThreshold } from "./diff.ts";
 import { usage } from "./help.ts";
@@ -27,8 +27,11 @@ async function main(): Promise<void> {
   if (!demo && !process.env.HUBSPOT_ACCESS_TOKEN) {
     throw new Error("Set HUBSPOT_ACCESS_TOKEN or pass --demo.");
   }
+  if (out && !demo && isExamplesOutputPath(out)) {
+    throw new Error("Refusing to write a live report into examples/.");
+  }
   const snapshot = demo ? loadDemoPortal() : await loadPortal(process.env.HUBSPOT_ACCESS_TOKEN ?? "", site);
-  if (out && !snapshot.fictional && out.split("/").includes("examples")) {
+  if (out && !snapshot.fictional && isExamplesOutputPath(out)) {
     throw new Error("Refusing to write a live report into examples/.");
   }
   const report = audit(snapshot, at);

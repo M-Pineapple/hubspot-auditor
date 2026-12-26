@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { portalNameList, runCheck } from "../src/checks.ts";
+import { loadPortal, selectObjectProperties } from "../src/hubspot/load.ts";
 import { rule, snapshot } from "./helpers.ts";
 
 test("a failed name lookup is not reported as a missing scope", () => {
@@ -218,4 +219,192 @@ test("property severity follows the process and ignores how many names are liste
   assert.equal(mixed.severity, "critical");
   assert.equal(mixed.process, "territory assignment");
   assert.match(mixed.evidence, /^11 custom property name\(s\) have no values: billing_country/);
+});
+
+test("selectObjectProperties skips archived properties and bounds custom count and query length", () => {
+  const many = Array.from({ length: 70 }, (_, index) => ({
+    name: `custom_prop_${index}`,
+    label: `Custom ${index}`,
+    hubspotDefined: false,
+    archived: index === 0,
+  }));
+  const selected = selectObjectProperties(["email"], many);
+  assert.equal(selected[0], "email");
+  assert.equal(selected.includes("custom_prop_0"), false);
+  assert.equal(selected.length, 51);
+
+  const longNames = Array.from({ length: 40 }, (_, index) => ({
+    name: `prop_${String(index).padStart(2, "0")}_${"x".repeat(80)}`,
+    label: `Long ${index}`,
+    hubspotDefined: false,
+  }));
+  const bounded = selectObjectProperties(["domain"], longNames);
+  assert.ok(bounded.join(",").length <= 2_000);
+  assert.ok(bounded.length > 1 && bounded.length < 41);
+});
+
+test("loadPortal samples active custom properties across contacts, companies, and deals", async () => {
+  const seenUrls: string[] = [];
+  const portal = await loadPortal("pat-na1-fixture", undefined, async (input) => {
+    const url = new URL(String(input));
+    seenUrls.push(`${url.pathname}${url.search}`);
+    if (url.pathname === "/oauth/v2/private-apps/get/access-token-info") {
+      return Response.json({
+        scopes: [
+          "crm.objects.contacts.read",
+          "crm.schemas.contacts.read",
+          "crm.objects.companies.read",
+          "crm.schemas.companies.read",
+          "crm.objects.deals.read",
+          "crm.schemas.deals.read",
+        ],
+      });
+    }
+    if (url.pathname === "/crm/v3/properties/contacts") {
+      return Response.json({
+        results: [
+          { name: "email", label: "Email", hubspotDefined: true },
+          { name: "favourite_glass", label: "Favourite glass", hubspotDefined: false },
+          { name: "old_archived", label: "Archived", hubspotDefined: false, archived: true },
+        ],
+      });
+    }
+    if (url.pathname === "/crm/v3/properties/companies") {
+      return Response.json({
+        results: [
+          { name: "domain", label: "Domain", hubspotDefined: true },
+          { name: "billing_country", label: "Billing country", hubspotDefined: false },
+          { name: "tier", label: "Tier", hubspotDefined: false },
+        ],
+      });
+    }
+    if (url.pathname === "/crm/v3/properties/deals") {
+      return Response.json({
+        results: [
+          { name: "dealstage", label: "Stage", hubspotDefined: true },
+          { name: "legacy_channel", label: "Legacy channel", hubspotDefined: false },
+          { name: "active_tag", label: "Active tag", hubspotDefined: false },
+        ],
+      });
+    }
+    if (url.pathname === "/crm/v3/objects/contacts") {
+      return Response.json({ results: [{ id: "c1", properties: { email: "a@example.com", favourite_glass: "" } }] });
+    }
+    if (url.pathname === "/crm/v3/objects/companies") {
+      return Response.json({ results: [{ id: "co1", properties: { domain: "example.com", billing_country: "", tier: "gold" } }] });
+    }
+    if (url.pathname === "/crm/v3/objects/deals") {
+      return Response.json({
+        results: [{ id: "d1", properties: { pipeline: "sales", dealstage: "new", legacy_channel: "", active_tag: "inbound" } }],
+      });
+    }
+    return Response.json({ results: [] });
+  });
+
+  const contactsReq = seenUrls.find((u) => u.startsWith("/crm/v3/objects/contacts?"));
+  const companiesReq = seenUrls.find((u) => u.startsWith("/crm/v3/objects/companies?"));
+  const dealsReq = seenUrls.find((u) => u.startsWith("/crm/v3/objects/deals?"));
+  assert.match(contactsReq ?? "", /favourite_glass/);
+  assert.equal((contactsReq ?? "").includes("old_archived"), false);
+  assert.match(companiesReq ?? "", /billing_country/);
+  assert.match(companiesReq ?? "", /tier/);
+  assert.match(dealsReq ?? "", /legacy_channel/);
+  assert.match(dealsReq ?? "", /active_tag/);
+
+  const finding = runCheck(rule("crm.unused-custom-properties", "crm"), portal);
+  assert.equal(finding.status, "missing");
+  assert.equal(finding.severity, "critical");
+  assert.equal(finding.process, "territory assignment");
+  assert.match(finding.evidence, /3 custom property name\(s\) have no values: companies:billing_country/);
+  assert.match(finding.evidence, /contacts:favourite_glass/);
+  assert.match(finding.evidence, /deals:legacy_channel/);
+  assert.equal(finding.evidence.includes("tier"), false);
+  assert.equal(finding.evidence.includes("active_tag"), false);
+});
+
+test("crm unused custom properties stays working on contacts when optional company/deal schema scopes are missing", () => {
+  const portal = snapshot({
+    properties: [
+      { objectType: "contacts", name: "custom_contact", label: "Custom", custom: true, required: false, filledCount: 2, totalCount: 5 },
+    ],
+    fetchGaps: [
+      { area: "properties-companies", path: "/crm/v3/properties/companies", status: 403 },
+      { area: "properties-deals", path: "/crm/v3/properties/deals", status: 403 },
+    ],
+  });
+  const finding = runCheck(rule("crm.unused-custom-properties", "crm"), portal);
+  assert.equal(finding.status, "working");
+  assert.match(finding.evidence, /Company properties:.*HTTP 403/);
+  assert.match(finding.evidence, /Deal properties:.*HTTP 403/);
+  assert.match(finding.recommendedFix, /crm\.schemas\.companies\.read/);
+  assert.match(finding.recommendedFix, /crm\.schemas\.deals\.read/);
+});
+
+test("crm unused custom properties does not pass falsely when company or deal sample is partial", () => {
+  const portal = snapshot({
+    properties: [
+      { objectType: "contacts", name: "custom_contact", label: "Custom", custom: true, required: false, filledCount: 2, totalCount: 5 },
+      { objectType: "companies", name: "company_tag", label: "Tag", custom: true, required: false, filledCount: 0, totalCount: 1 },
+    ],
+    fetchGaps: [{ area: "companies-partial", path: "/crm/v3/objects/companies?after=next", status: 429 }],
+  });
+  const finding = runCheck(rule("crm.unused-custom-properties", "crm"), portal);
+  assert.equal(finding.status, "missing");
+  assert.match(finding.evidence, /incomplete sample/i);
+
+  const networkPartial = snapshot({
+    properties: [
+      { objectType: "contacts", name: "empty_contact", label: "Empty", custom: true, required: false, filledCount: 0, totalCount: 5 },
+      { objectType: "companies", name: "company_tag", label: "Tag", custom: true, required: false, filledCount: 0, totalCount: 1 },
+    ],
+    fetchGaps: [{ area: "companies-partial", path: "/crm/v3/objects/companies?after=next", status: 0 }],
+  });
+  const networkFinding = runCheck(rule("crm.unused-custom-properties", "crm"), networkPartial);
+  assert.equal(networkFinding.status, "missing");
+  assert.match(networkFinding.evidence, /no HTTP response/);
+  assert.equal(networkFinding.evidence.includes("HTTP 0"), false);
+  assert.match(networkFinding.recommendedFix, /Run the audit again/);
+});
+
+test("loadPortal tolerates 403 on optional company schema while still reading companies and contact custom properties", async () => {
+  const portal = await loadPortal("pat-na1-fixture", undefined, async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/oauth/v2/private-apps/get/access-token-info") {
+      return Response.json({ scopes: ["crm.objects.contacts.read", "crm.schemas.contacts.read", "crm.objects.companies.read"] });
+    }
+    if (url.pathname === "/crm/v3/properties/contacts") {
+      return Response.json({ results: [{ name: "custom_ok", label: "Custom OK", hubspotDefined: false }] });
+    }
+    if (url.pathname === "/crm/v3/properties/companies") return new Response("{}", { status: 403 });
+    if (url.pathname === "/crm/v3/objects/contacts") {
+      return Response.json({ results: [{ id: "c1", properties: { email: "a@example.com", custom_ok: "yes" } }] });
+    }
+    if (url.pathname === "/crm/v3/objects/companies") {
+      return Response.json({ results: [{ id: "co1", properties: { domain: "example.com" } }] });
+    }
+    return Response.json({ results: [] });
+  });
+  assert.equal(portal.companies.length, 1);
+  const finding = runCheck(rule("crm.unused-custom-properties", "crm"), portal);
+  assert.equal(finding.status, "working");
+  assert.match(finding.evidence, /Company properties:.*HTTP 403/);
+  assert.match(finding.recommendedFix, /crm\.schemas\.companies\.read/);
+});
+
+test("contact-only property checks ignore company and deal properties with colliding names", () => {
+  const portal = snapshot({
+    properties: [
+      { objectType: "contacts", name: "email", label: "Email", custom: false, required: true, filledCount: 5, totalCount: 5 },
+      { objectType: "companies", name: "email", label: "Company email", custom: true, required: false, filledCount: 0, totalCount: 5 },
+      { objectType: "contacts", name: "hubspotscore", label: "Score", custom: false, required: false, filledCount: 5, totalCount: 5 },
+      { objectType: "deals", name: "hubspotscore", label: "Deal score", custom: true, required: false, filledCount: 0, totalCount: 5 },
+    ],
+  });
+  const requiredFinding = runCheck(
+    rule("crm.missing-required-properties", "crm", { names: ["email"], operatorConfirmed: true }),
+    portal,
+  );
+  assert.equal(requiredFinding.status, "working");
+  const scoreFinding = runCheck(rule("program.lead-score", "program", { names: ["hubspotscore"] }), portal);
+  assert.equal(scoreFinding.status, "working");
 });

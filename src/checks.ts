@@ -1,6 +1,6 @@
-import { applyPropertyImpact, checkMeta, CONFIRM_NOTE, namesByImpact } from "./impact.ts";
+import { applyPropertyImpact, checkMeta, CONFIRM_NOTE, namesByImpact, processRank, propertyImpact } from "./impact.ts";
 import { severityForSpamRank, spamExposureRank } from "./hubspot/form-protection.ts";
-import type { CheckRule, Deal, Finding, FormDef, PortalSnapshot, Severity, Status } from "./types.ts";
+import type { CheckRule, Deal, Finding, FormDef, PortalSnapshot, PropertyDef, Severity, Status } from "./types.ts";
 
 export interface CheckContext {
   snapshot: PortalSnapshot;
@@ -183,6 +183,37 @@ function campaignRead(rule: CheckRule, snapshot: PortalSnapshot): { note: string
   return { note: hints.length > 0 ? `Ad assets: ${hints.join(", ")}.` : "", fix: null };
 }
 
+function comparePropertiesByImpact(left: PropertyDef, right: PropertyDef): number {
+  const leftHit = propertyImpact(left.name);
+  const rightHit = propertyImpact(right.name);
+  const leftRank = leftHit ? processRank[leftHit.process] : 99;
+  const rightRank = rightHit ? processRank[rightHit.process] : 99;
+  return leftRank - rightRank || left.name.localeCompare(right.name) || left.objectType.localeCompare(right.objectType);
+}
+
+const OPTIONAL_PROPERTY_SCOPES: {
+  objectType: "companies" | "deals";
+  label: string;
+  schemaArea: string;
+  schemaScope: string;
+  objectScope: string;
+}[] = [
+  {
+    objectType: "companies",
+    label: "Company",
+    schemaArea: "properties-companies",
+    schemaScope: "crm.schemas.companies.read",
+    objectScope: "crm.objects.companies.read",
+  },
+  {
+    objectType: "deals",
+    label: "Deal",
+    schemaArea: "properties-deals",
+    schemaScope: "crm.schemas.deals.read",
+    objectScope: "crm.objects.deals.read",
+  },
+];
+
 export const checks: Record<string, CheckFn> = {
   "crm.duplicate-contacts": ({ snapshot, rule }) => {
     const blocked = blockedFinding(rule, snapshot, "contacts", "Grant the read scope for contacts and run the audit again.");
@@ -230,11 +261,12 @@ export const checks: Record<string, CheckFn> = {
     const blocked = blockedFinding(rule, snapshot, "properties", "Grant the read scope for properties and run the audit again.")
       ?? blockedFinding(rule, snapshot, "contacts", "Grant the read scope for contacts and run the audit again.");
     if (blocked) return blocked;
+    const contactProperties = snapshot.properties.filter((property) => property.objectType === "contacts");
     const required = new Set(strList(rule.params, "names"));
     if (required.size === 0) {
-      for (const property of snapshot.properties) if (property.required) required.add(property.name);
+      for (const property of contactProperties) if (property.required) required.add(property.name);
     }
-    const judged = snapshot.properties.filter(
+    const judged = contactProperties.filter(
       (property) => required.has(property.name) && property.filledCount !== null && property.totalCount > 0,
     );
     const assessed = new Set(judged.map((property) => property.name));
@@ -266,30 +298,85 @@ export const checks: Record<string, CheckFn> = {
     const blocked = blockedFinding(rule, snapshot, "properties", "Grant the read scope for properties and run the audit again.")
       ?? blockedFinding(rule, snapshot, "contacts", "Grant the read scope for contacts and run the audit again.");
     if (blocked) return blocked;
-    const sampled = snapshot.properties.filter(
-      (property) => property.custom && property.filledCount !== null && property.totalCount > 0,
+
+    const partialObjects = new Set<"companies" | "deals">();
+    const scopeNotes: string[] = [];
+    const scopeFixes: string[] = [];
+    for (const extra of OPTIONAL_PROPERTY_SCOPES) {
+      const partialGap = snapshot.fetchGaps.find((gap) => gap.area === `${extra.objectType}-partial`);
+      if (partialGap) {
+        partialObjects.add(extra.objectType);
+        if (snapshot.properties.some((property) => property.objectType === extra.objectType && property.custom)) {
+          const detail = partialGap.status === 0 ? "no HTTP response" : `HTTP ${partialGap.status}`;
+          scopeNotes.push(`${extra.label} custom properties skipped (incomplete sample, ${detail}).`);
+          scopeFixes.push("Run the audit again so every object sample completes.");
+        }
+        continue;
+      }
+      const schemaGap = blockedFinding(rule, snapshot, extra.schemaArea, `Grant the optional ${extra.schemaScope} scope and run the audit again.`);
+      if (schemaGap) {
+        scopeNotes.push(`${extra.label} properties: ${schemaGap.evidence}`);
+        scopeFixes.push(schemaGap.recommendedFix);
+        continue;
+      }
+      const objectGap = blockedFinding(rule, snapshot, extra.objectType, `Grant the optional ${extra.objectScope} scope and run the audit again.`);
+      if (objectGap && snapshot.properties.some((property) => property.objectType === extra.objectType && property.custom)) {
+        scopeNotes.push(`${extra.label} records: ${objectGap.evidence}`);
+        scopeFixes.push(objectGap.recommendedFix);
+      }
+    }
+
+    const customProperties = snapshot.properties.filter(
+      (property) => property.custom && !(property.objectType !== "contacts" && partialObjects.has(property.objectType)),
     );
+    const sampled = customProperties.filter((property) => property.filledCount !== null && property.totalCount > 0);
+    const extraNote = scopeNotes.length > 0 ? ` ${scopeNotes.join(" ")}` : "";
+    const extraFix = scopeFixes.length > 0 ? ` ${[...new Set(scopeFixes)].join(" ")}` : "";
+
     if (sampled.length === 0) {
+      const hasNonContact = customProperties.some((property) => property.objectType !== "contacts");
+      const noun = hasNonContact ? "record" : "contact";
       return finding(
         rule,
         "missing",
-        "No custom properties had sampled contact values, so usage could not be assessed.",
-        "Request custom properties on the contact read and sample contacts before judging usage.",
+        `No custom properties had sampled ${noun} values, so usage could not be assessed.${extraNote}`,
+        `Request custom properties on the ${noun} read and sample records before judging usage.${extraFix}`,
       );
     }
+
     const unused = sampled.filter((property) => (property.filledCount ?? 0) <= num(rule.params, "maxFilled", 0));
     if (unused.length === 0) {
-      return finding(rule, "working", "Every custom property in the sample has at least one value.", "Review new properties after 30 days.");
+      const partialCustom = [...partialObjects].some((objectType) =>
+        snapshot.properties.some((property) => property.objectType === objectType && property.custom),
+      );
+      if (partialCustom) {
+        return finding(
+          rule,
+          "missing",
+          `Sampled custom properties have values, but another object sample was incomplete.${extraNote}`,
+          "Run the audit again so every object sample completes before judging custom property usage.",
+        );
+      }
+      return finding(
+        rule,
+        "working",
+        `Every custom property in the sample has at least one value.${extraNote}`,
+        `Review new properties after 30 days.${extraFix}`,
+      );
     }
-    const ordered = namesByImpact(unused.map((item) => item.name));
+
+    const orderedProps = [...unused].sort(comparePropertiesByImpact);
+    const rawNames = orderedProps.map((item) => item.name);
+    const multiObject = orderedProps.some((item) => item.objectType !== "contacts");
+    const displayNames = multiObject ? orderedProps.map((item) => `${item.objectType}:${item.name}`) : rawNames;
     return applyPropertyImpact(
       finding(
         rule,
         "missing",
-        `${unused.length} custom property name(s) have no values: ${portalNameList(ordered)}.`,
-        "Archive unused properties or start collecting them on a form.",
+        `${unused.length} custom property name(s) have no values: ${portalNameList(displayNames)}.${extraNote}`,
+        `Archive unused properties or start collecting them on a form.${extraFix}`,
       ),
-      ordered,
+      rawNames,
     );
   },
 
@@ -627,32 +714,89 @@ export const checks: Record<string, CheckFn> = {
     if (flows.length === 0) {
       return finding(rule, "missing", "No workflows were returned.", "Create the operational workflows you expect, or confirm the automation scope.");
     }
-    if (flows.some((workflow) => workflow.errored === null || workflow.enrolmentCount === null)) {
+    const errored = flows.filter((workflow) => workflow.errored === true);
+    const missingCounts = flows.some((workflow) => workflow.errored === null || workflow.enrolmentCount === null);
+    if (errored.length > 0) {
+      const idle = flows.filter((workflow) => workflow.enabled && workflow.errored === false && workflow.enrolmentCount === 0);
+      const countNote = missingCounts
+        ? " Some workflows did not return enrolment or error counts."
+        : ` ${idle.length} active workflow(s) have no enrolment.`;
+      return finding(
+        rule,
+        "broken",
+        `${errored.length} workflow(s) are in error.${countNote}`,
+        "Open the errored workflows and fix the failing action.",
+      );
+    }
+    if (missingCounts) {
       return finding(
         rule,
         "missing",
         "Workflow error or enrolment counts were not in the read response.",
-        "Read flow errors and enrolment totals, then run the audit again.",
+        "HubSpot's public Automation v4 API does not expose workflow error or enrolment counts. Review workflow errors in HubSpot under Automation > Workflows.",
       );
     }
-    const errored = flows.filter((workflow) => workflow.errored === true);
     const idle = flows.filter((workflow) => workflow.enabled && workflow.errored === false && workflow.enrolmentCount === 0);
-    if (errored.length === 0 && idle.length === 0 && flows.some((workflow) => workflow.enabled)) {
+    if (idle.length === 0 && flows.some((workflow) => workflow.enabled)) {
       return finding(rule, "working", "Active workflows have enrolments and none are errored.", "Review error notifications monthly.");
     }
-    if (errored.length > 0) {
-      return finding(
-        rule,
-        "broken",
-        `${errored.length} workflow(s) are in error. ${idle.length} active workflow(s) have no enrolment.`,
-        "Open the errored workflows and fix the failing action.",
-      );
+    if (!flows.some((workflow) => workflow.enabled)) {
+      return finding(rule, "broken", "No workflow is enabled.", "Turn on the operational workflows you rely on, or delete unused ones.");
     }
     return finding(
       rule,
       "broken",
       `${idle.length} active workflow(s) have no enrolment.`,
       "Fix the enrolment trigger or turn the workflow off.",
+    );
+  },
+
+  "email.stale-workflows": ({ snapshot, rule }) => {
+    const blocked = blockedFinding(rule, snapshot, "workflows", "Grant the automation read scope and run the audit again.");
+    if (blocked) return blocked;
+    const flows = snapshot.workflows;
+    if (flows.length === 0) {
+      return finding(rule, "missing", "No workflows were returned.", "Create the operational workflows you expect, or confirm the automation scope.");
+    }
+    const staleDays = num(rule.params, "staleDays", 180);
+    const inactive = flows.filter((workflow) => !workflow.enabled);
+    const stale = flows.filter(
+      (workflow) => workflow.enabled && typeof workflow.daysSinceUpdate === "number" && workflow.daysSinceUpdate >= staleDays,
+    );
+    const unknownAge = flows.filter((workflow) => workflow.enabled && workflow.daysSinceUpdate == null);
+    if (inactive.length > 0 || stale.length > 0) {
+      const parts: string[] = [];
+      if (inactive.length > 0) {
+        parts.push(`${inactive.length} workflow(s) are turned off: ${portalNameList(inactive.map((workflow) => workflow.name))}.`);
+      }
+      if (stale.length > 0) {
+        parts.push(
+          `${stale.length} active workflow(s) have not been updated for ${staleDays} days or more: ${portalNameList(stale.map((workflow) => workflow.name))}.`,
+        );
+      }
+      if (unknownAge.length > 0) {
+        parts.push(`${unknownAge.length} active workflow(s) had no updated timestamp.`);
+      }
+      return finding(
+        rule,
+        "broken",
+        parts.join(" "),
+        "Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.",
+      );
+    }
+    if (unknownAge.length > 0) {
+      return finding(
+        rule,
+        "missing",
+        "All workflows are enabled, but updated timestamps were not returned so staleness could not be assessed.",
+        "Read workflow updatedAt timestamps from /automation/v4/flows and run the audit again.",
+      );
+    }
+    return finding(
+      rule,
+      "working",
+      `Every workflow is enabled and was updated within the last ${staleDays} days.`,
+      "Review workflows quarterly and delete ones you turn off.",
     );
   },
 
@@ -982,7 +1126,7 @@ export const checks: Record<string, CheckFn> = {
     if (blocked) return blocked;
     const names = strList(rule.params, "names");
     const wanted = names.length > 0 ? names : ["hs_predictivecontactscore"];
-    const found = snapshot.properties.filter((property) => wanted.includes(property.name));
+    const found = snapshot.properties.filter((property) => property.objectType === "contacts" && wanted.includes(property.name));
     if (found.length === 0) {
       return finding(rule, "missing", "No lead-score property was returned.", "Turn on predictive lead scoring or name your score property in the YAML.");
     }

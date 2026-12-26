@@ -106,3 +106,31 @@ test("15 Oct sweep: extra non-public IPv6/IPv4 forms are rejected", () => {
   assert.equal(isNonPublicAddress("2606:4700:4700::1111"), false);
   assert.equal(isNonPublicAddress("2001:4860:4860::8888"), false);
 });
+
+test("unparseable IPv6 and malformed addresses fail closed as non-public", async () => {
+  for (const address of [
+    "",
+    "   ",
+    "not-an-ip",
+    "example.com",
+    "1::2::3",
+    "gggg::1",
+    "12345::1",
+    "not:an:ip:at:all:1:2:3",
+    ":1:2:3:4:5:6:7",
+    "1:2:3:4:5:6:7:",
+    "127.0.0.1.5",
+    "0177.0.0.1",
+    "::ffff:999.0.0.1",
+  ]) {
+    assert.equal(isNonPublicAddress(address), true, address);
+  }
+  await assert.rejects(
+    assertPublicDestination("https://example.com", async () => ["not-an-ip"]),
+    /public/,
+  );
+  await assert.rejects(
+    assertPublicDestination("https://example.com", async () => ["gggg:1:2:3:4:5:6:7"]),
+    /public/,
+  );
+});

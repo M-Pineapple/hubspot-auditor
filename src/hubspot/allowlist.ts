@@ -13,7 +13,7 @@ export interface AllowedRequest {
 export const ALLOWED_REQUESTS: AllowedRequest[] = [
   { method: GET, pattern: /^\/account-info\/v3\/details$/, purpose: "Account details" },
   { method: GET, pattern: /^\/crm\/v3\/objects\/(?:contacts|companies|deals)$/, purpose: "CRM object sample" },
-  { method: GET, pattern: /^\/crm\/v3\/properties\/contacts$/, purpose: "Contact properties" },
+  { method: GET, pattern: /^\/crm\/v3\/properties\/(?:contacts|companies|deals)$/, purpose: "CRM object properties" },
   { method: GET, pattern: /^\/crm\/v3\/pipelines\/(?:deals|tickets)$/, purpose: "Pipelines" },
   { method: GET, pattern: /^\/marketing\/v3\/forms$/, purpose: "Form list" },
   { method: GET, pattern: new RegExp(`^/marketing/v3/forms/${id}$`), purpose: "Form detail" },

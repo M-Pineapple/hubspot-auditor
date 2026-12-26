@@ -1,4 +1,4 @@
-import type { CampaignRecord, FetchGap, FormDef, LandingPage, MarketingEmail, PortalSnapshot, Workflow } from "../types.ts";
+import type { CampaignRecord, FetchGap, FormDef, LandingPage, MarketingEmail, PortalSnapshot, PropertyDef, Workflow } from "../types.ts";
 import { countRecentSubmissions, formProtection } from "./form-protection.ts";
 import { loadRules } from "../rules.ts";
 import { writeScopeNames } from "../checks.ts";
@@ -26,6 +26,16 @@ interface RawProperty {
   name: string;
   label: string;
   hubspotDefined?: boolean;
+  archived?: boolean;
+}
+
+interface RawWorkflow {
+  id: string;
+  name?: string;
+  isEnabled?: boolean;
+  flowType?: string;
+  updatedAt?: string;
+  createdAt?: string;
 }
 
 interface RawStage {
@@ -139,7 +149,43 @@ function closedWonFlag(value: string | null | undefined): boolean | undefined {
 
 const CAMPAIGN_LIST = "/marketing/v3/campaigns?limit=100&properties=hs_name";
 const CAMPAIGN_ID = /^[A-Za-z0-9-]+$/;
-const DEAL_READ = "/crm/v3/objects/deals?properties=pipeline,dealstage,hs_lastmodifieddate,hs_is_closed_won,hs_analytics_source,hs_campaign";
+const DEAL_PROPERTIES = [
+  "pipeline",
+  "dealstage",
+  "hs_lastmodifieddate",
+  "hs_is_closed_won",
+  "hs_analytics_source",
+  "hs_campaign",
+];
+const SAFE_PROPERTY_NAME = /^[A-Za-z0-9_-]+$/;
+const MAX_CUSTOM_PROPERTIES_PER_OBJECT = 50;
+const MAX_PROPERTIES_QUERY_CHARS = 2_000;
+
+export function selectObjectProperties(baseNames: string[], rawProps: RawProperty[]): string[] {
+  const selected: string[] = [];
+  const seen = new Set<string>();
+  let queryLength = 0;
+  for (const name of baseNames) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    selected.push(name);
+    queryLength += (selected.length > 1 ? 1 : 0) + name.length;
+  }
+  let addedCustom = 0;
+  for (const property of rawProps) {
+    if (addedCustom >= MAX_CUSTOM_PROPERTIES_PER_OBJECT) break;
+    if (property.hubspotDefined !== false || property.archived === true) continue;
+    const name = property.name?.trim() ?? "";
+    if (!name || seen.has(name) || !SAFE_PROPERTY_NAME.test(name)) continue;
+    const nextLength = queryLength + (selected.length > 0 ? 1 : 0) + name.length;
+    if (nextLength > MAX_PROPERTIES_QUERY_CHARS) continue;
+    seen.add(name);
+    selected.push(name);
+    queryLength = nextLength;
+    addedCustom += 1;
+  }
+  return selected;
+}
 
 async function loadCampaigns(client: HubSpotReadClient, gaps: FetchGap[]): Promise<CampaignRecord[] | undefined> {
   const page = await tryGet<Page<RawCampaign>>(client, CAMPAIGN_LIST, "campaigns", gaps);
@@ -160,6 +206,7 @@ async function loadCampaigns(client: HubSpotReadClient, gaps: FetchGap[]): Promi
       rows.push({ id: campaign.id, name, adAssetCount: assets.results?.length ?? 0 });
     } catch (error) {
       assetsBlocked = true;
+      rows.push({ id: campaign.id, name, adAssetCount: 0 });
       if (!gaps.some((gap) => gap.area === "campaign-assets")) {
         gaps.push({
           area: "campaign-assets",
@@ -176,6 +223,13 @@ function daysSince(value: string | null | undefined): number {
   if (!value) return 0;
   const then = Date.parse(value);
   if (Number.isNaN(then)) return 0;
+  return Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
+}
+
+function optionalDaysSince(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const then = Date.parse(value);
+  if (Number.isNaN(then)) return null;
   return Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
 }
 
@@ -285,18 +339,35 @@ export async function loadPortal(
     write(`Warning: the HubSpot token has write scopes (${writes.join(", ")}). The auditor will not use them. Remove them from the private app.\n`);
   }
   const account = await tryGet<{ portalId?: number }>(client, "/account-info/v3/details", "account", gaps);
-  const contactProperties = sampledContactProperties();
+  const contactPropertiesResult = await tryGet<{ results?: RawProperty[] }>(client, "/crm/v3/properties/contacts", "properties", gaps);
+  const companyPropertiesResult = await tryGet<{ results?: RawProperty[] }>(client, "/crm/v3/properties/companies", "properties-companies", gaps);
+  const dealPropertiesResult = await tryGet<{ results?: RawProperty[] }>(client, "/crm/v3/properties/deals", "properties-deals", gaps);
+  const contactProps = (contactPropertiesResult?.results ?? []).filter((property) => property.archived !== true);
+  const companyProps = (companyPropertiesResult?.results ?? []).filter((property) => property.archived !== true);
+  const dealProps = (dealPropertiesResult?.results ?? []).filter((property) => property.archived !== true);
+  const contactQueryProps = selectObjectProperties(sampledContactProperties(), contactProps);
+  const companyQueryProps = selectObjectProperties(["domain"], companyProps);
+  const dealQueryProps = selectObjectProperties(DEAL_PROPERTIES, dealProps);
   const contacts = await listAll<RawObject>(
     client,
-    `/crm/v3/objects/contacts?properties=${contactProperties.join(",")}`,
+    `/crm/v3/objects/contacts?properties=${contactQueryProps.join(",")}`,
     "contacts",
     gaps,
   );
-  const companies = await listAll<RawObject>(client, "/crm/v3/objects/companies?properties=domain", "companies", gaps);
-  const properties = await tryGet<{ results?: RawProperty[] }>(client, "/crm/v3/properties/contacts", "properties", gaps);
+  const companies = await listAll<RawObject>(
+    client,
+    `/crm/v3/objects/companies?properties=${companyQueryProps.join(",")}`,
+    "companies",
+    gaps,
+  );
   const dealPipelines = await tryGet<{ results?: RawPipeline[] }>(client, "/crm/v3/pipelines/deals", "pipelines-deals", gaps);
   const ticketPipelines = await tryGet<{ results?: RawPipeline[] }>(client, "/crm/v3/pipelines/tickets", "pipelines-tickets", gaps);
-  const deals = await listAll<RawObject>(client, DEAL_READ, "deals", gaps);
+  const deals = await listAll<RawObject>(
+    client,
+    `/crm/v3/objects/deals?properties=${dealQueryProps.join(",")}`,
+    "deals",
+    gaps,
+  );
   const campaigns = await loadCampaigns(client, gaps);
   const formList = await tryGet<{ results?: RawForm[] }>(client, "/marketing/v3/forms", "forms", gaps);
   const forms: RawForm[] = [];
@@ -326,12 +397,7 @@ export async function loadPortal(
     }
     forms.push(detail);
   }
-  const flows = await tryGet<{ results?: { id: string; name: string; isEnabled?: boolean; flowType?: string }[] }>(
-    client,
-    "/automation/v4/flows?limit=100",
-    "workflows",
-    gaps,
-  );
+  const flows = await listAll<RawWorkflow>(client, "/automation/v4/flows", "workflows", gaps);
 
   const landingResult = await tryGet<{ results?: RawLandingPage[] }>(client, "/cms/v3/pages/landing-pages", "landing-pages", gaps);
   const sitePages = await client.get<{ results?: RawLandingPage[] }>("/cms/v3/pages/site-pages").catch(() => null);
@@ -373,10 +439,28 @@ export async function loadPortal(
   }
 
   const contactRows = contacts ?? [];
-  const contactProps = properties?.results ?? [];
-  const sampled = new Set(contactProperties);
-  const filled = (name: string) => contactRows.filter((contact) => (contact.properties?.[name] ?? "").trim() !== "").length;
+  const companyRows = companies ?? [];
+  const dealRows = deals ?? [];
+  const sampledContacts = new Set(contactQueryProps);
+  const sampledCompanies = new Set(companyQueryProps);
+  const sampledDeals = new Set(dealQueryProps);
+  const filled = (rows: RawObject[], name: string) => rows.filter((row) => (row.properties?.[name] ?? "").trim() !== "").length;
   const utmNames = ["utm_source", "utm_medium", "utm_campaign"].filter((name) => contactProps.some((property) => property.name === name));
+  const mapProperties = (
+    objectType: "contacts" | "companies" | "deals",
+    defs: RawProperty[],
+    rows: RawObject[],
+    sampledSet: Set<string>,
+    requiredNames: Set<string>,
+  ): PropertyDef[] => defs.map((property) => ({
+    objectType,
+    name: property.name,
+    label: property.label,
+    custom: property.hubspotDefined === false,
+    required: requiredNames.has(property.name),
+    filledCount: sampledSet.has(property.name) ? filled(rows, property.name) : null,
+    totalCount: rows.length,
+  }));
   const landingPages: LandingPage[] = [];
   for (const page of (pageList?.results ?? []).slice(0, 20)) {
     let html: string | null = null;
@@ -435,12 +519,13 @@ export async function loadPortal(
     requirementsKnown: false,
   });
 
-  const workflows: Workflow[] = (flows?.results ?? []).map((flow) => ({
+  const workflows: Workflow[] = (flows ?? []).map((flow) => ({
     id: flow.id,
-    name: flow.name,
+    name: optionalText(flow.name) ?? flow.id,
     enabled: Boolean(flow.isEnabled),
     errored: null,
     enrolmentCount: null,
+    daysSinceUpdate: optionalDaysSince(flow.updatedAt) ?? optionalDaysSince(flow.createdAt),
     kind: "workflow" as const,
   }));
 
@@ -453,24 +538,20 @@ export async function loadPortal(
       lifecycleStage: contact.properties?.lifecyclestage ?? null,
       leadStatus: contact.properties?.hs_lead_status ?? null,
     })),
-    companies: (companies ?? []).map((company) => ({
+    companies: companyRows.map((company) => ({
       id: company.id,
       domain: company.properties?.domain ?? null,
     })),
-    properties: contactProps.map((property) => ({
-      objectType: "contacts" as const,
-      name: property.name,
-      label: property.label,
-      custom: property.hubspotDefined === false,
-      required: property.name === "email",
-      filledCount: sampled.has(property.name) ? filled(property.name) : null,
-      totalCount: contactRows.length,
-    })),
+    properties: [
+      ...mapProperties("contacts", contactProps, contactRows, sampledContacts, new Set(["email"])),
+      ...mapProperties("companies", companyProps, companyRows, sampledCompanies, new Set(["domain"])),
+      ...mapProperties("deals", dealProps, dealRows, sampledDeals, new Set(["dealname", "amount"])),
+    ],
     pipelines: [
       ...(dealPipelines?.results ?? []).map((pipeline) => mapPipeline(pipeline, "deals")),
       ...(ticketPipelines?.results ?? []).map((pipeline) => mapPipeline(pipeline, "tickets")),
     ],
-    deals: (deals ?? []).map((deal) => ({
+    deals: dealRows.map((deal) => ({
       id: deal.id,
       pipelineId: deal.properties?.pipeline ?? "",
       stageId: deal.properties?.dealstage ?? "",
@@ -486,7 +567,7 @@ export async function loadPortal(
       html,
       fetchError,
       cookieBanner: html ? /cookie|consent|onetrust|cookiebot/i.test(html) : false,
-      utmFilled: utmNames.reduce((sum, name) => sum + filled(name), 0),
+      utmFilled: utmNames.reduce((sum, name) => sum + filled(contactRows, name), 0),
       utmTotal: utmNames.length === 0 ? 0 : utmNames.length * contactRows.length,
       originalSourceFilled: contactRows.filter((contact) => (contact.properties?.hs_analytics_source ?? "").trim() !== "")
         .length,

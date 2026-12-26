@@ -5,7 +5,7 @@
   "score": 33,
   "counts": {
     "working": 16,
-    "broken": 21,
+    "broken": 22,
     "missing": 11,
     "needs_operator_confirmation": 0
   },
@@ -563,13 +563,25 @@
       "retest": "Open the private app Scopes tab, remove every write scope, and rerun the audit."
     },
     {
+      "id": "email.stale-workflows",
+      "auditor": "email",
+      "status": "broken",
+      "severity": "medium",
+      "process": "data hygiene",
+      "title": "Inactive or stale workflows",
+      "evidence": "1 workflow(s) are turned off: Old seasonal promo. 1 active workflow(s) have not been updated for 180 days or more: Quiet welcome.",
+      "recommendedFix": "Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process.",
+      "ownerRole": "RevOps",
+      "retest": "Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit."
+    },
+    {
       "id": "crm.unused-custom-properties",
       "auditor": "crm",
       "status": "missing",
       "severity": "low",
       "process": "data hygiene",
       "title": "Unused custom properties",
-      "evidence": "1 custom property name(s) have no values: favourite_glass.",
+      "evidence": "2 custom property name(s) have no values: contacts:favourite_glass, companies:studio_tier.",
       "recommendedFix": "Archive unused properties or start collecting them on a form.",
       "ownerRole": "RevOps",
       "retest": "Archive each named property or place it on a form, then rerun and confirm the fill count is no longer zero."
@@ -793,6 +805,15 @@
           "ownerRole": "Marketing ops",
           "retest": "Open each live asset and confirm it is attached to the campaign for that offer.",
           "action": "Attach each live asset to a campaign."
+        },
+        {
+          "id": "email.stale-workflows",
+          "title": "Inactive or stale workflows",
+          "severity": "medium",
+          "process": "data hygiene",
+          "ownerRole": "RevOps",
+          "retest": "Delete turned-off workflows you no longer need, review active workflows older than the threshold, and rerun the audit.",
+          "action": "Delete turned-off workflows you no longer need and review stale active workflows to confirm they still match your process."
         }
       ]
     },
